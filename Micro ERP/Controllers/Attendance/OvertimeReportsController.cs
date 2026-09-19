@@ -38,32 +38,17 @@ namespace Micro_ERP.Controllers.Attendance
         [FromQuery] OvertimeReportFilterDto filter,
         CancellationToken cancellationToken)
         {
-            if (filter.EmployeeId.HasValue)
-            {
-                var result =
-                    await _overtimeQueries.GetEmployeeOvertimeReportAsync(
-                        filter,
-                        cancellationToken);
-
-                if (!result.Success)
-                {
-                    return BadRequest(result);
-                }
-
-                return Ok(result);
-            }
-
-            var reportResult =
-                await _overtimeQueries.GetOvertimeReportAsync(
+            var result =
+                await _overtimeQueries.GetOvertimeReportUnifiedAsync(
                     filter,
                     cancellationToken);
 
-            if (!reportResult.Success)
+            if (!result.Success)
             {
-                return BadRequest(reportResult);
+                return BadRequest(result);
             }
 
-            return Ok(reportResult);
+            return Ok(result);
         }
 
         [HttpGet("export")]

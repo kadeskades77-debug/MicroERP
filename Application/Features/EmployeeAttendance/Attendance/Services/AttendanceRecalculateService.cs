@@ -45,6 +45,9 @@ public class AttendanceRecalculateService
         }
 
 
+        var errors =
+            new List<string>();
+
         foreach (var record in records)
         {
             await _overtimeService.CreateHolidayWeekendOvertimeAsync(
@@ -52,6 +55,7 @@ public class AttendanceRecalculateService
            cancellationToken);
             await _calculator.CalculateAsync(
                 record,
+                errors,
                 cancellationToken);
         }
 
@@ -65,7 +69,11 @@ public class AttendanceRecalculateService
 
 
 
-        return Result<bool>.Succeeded(true);
+        return errors.Count > 0
+            ? Result<bool>.Succeeded(
+                true,
+                string.Join("; ", errors))
+            : Result<bool>.Succeeded(true);
     }
 
 
@@ -110,10 +118,14 @@ public class AttendanceRecalculateService
 
 
 
+        var errors =
+            new List<string>();
+
         foreach (var record in records)
         {
             await _calculator.CalculateAsync(
                 record,
+                errors,
                 cancellationToken);
 
             await _overtimeService.CreateHolidayWeekendOvertimeAsync(
@@ -128,8 +140,11 @@ public class AttendanceRecalculateService
 
 
 
-        return Result<bool>
-            .Succeeded(true);
+        return errors.Count > 0
+            ? Result<bool>.Succeeded(
+                true,
+                string.Join("; ", errors))
+            : Result<bool>.Succeeded(true);
     }
 
 
@@ -175,11 +190,15 @@ public class AttendanceRecalculateService
 
 
 
+        var errors =
+            new List<string>();
+
         foreach (var record in records)
         {
 
             await _calculator.CalculateAsync(
                 record,
+                errors,
                 cancellationToken);
 
             await _overtimeService.CreateHolidayWeekendOvertimeAsync(
@@ -194,8 +213,11 @@ public class AttendanceRecalculateService
 
 
 
-        return Result<bool>
-            .Succeeded(true);
+        return errors.Count > 0
+            ? Result<bool>.Succeeded(
+                true,
+                string.Join("; ", errors))
+            : Result<bool>.Succeeded(true);
     }
 
 
@@ -239,6 +261,9 @@ public class AttendanceRecalculateService
 
 
 
+        var errors =
+            new List<string>();
+
         foreach (var record in records)
         {
           
@@ -249,6 +274,7 @@ public class AttendanceRecalculateService
 
             await _calculator.CalculateAsync(
                 record,
+                errors,
                 cancellationToken);
         }
 
@@ -259,7 +285,10 @@ public class AttendanceRecalculateService
 
 
 
-        return Result<bool>
-            .Succeeded(true);
+        return errors.Count > 0
+            ? Result<bool>.Succeeded(
+                true,
+                string.Join("; ", errors))
+            : Result<bool>.Succeeded(true);
     }
 }

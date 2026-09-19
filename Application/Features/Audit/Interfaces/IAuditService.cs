@@ -10,6 +10,17 @@ public interface IAuditService
 
     Task<Result<AuditLogDetailsDto>> GetByIdAsync(int id);
 
+    Task<Result<PagedResult<AuditLogDto>>> GetByEmployeeIdAsync(
+        int employeeId,
+        int pageNumber = 1,
+        int pageSize = 20);
+
+    Task<Result<PagedResult<AuditLogDto>>> GetByUserIdAsync(
+        string userId,
+        int pageNumber = 1,
+        int pageSize = 20,
+        CancellationToken cancellationToken = default);
+
     Task LogAsync(
     string action,
     string entityName,

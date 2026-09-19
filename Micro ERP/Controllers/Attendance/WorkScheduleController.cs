@@ -1,5 +1,6 @@
 ﻿using MicroERP.Application.Features.EmployeeAttendance.WorkSchedules.DTOs;
 using MicroERP.Application.Features.EmployeeAttendance.WorkSchedules.Interfaces;
+using MicroERP.Application.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -26,9 +27,12 @@ public class WorkScheduleController : ControllerBase
     [HttpGet]
     [Authorize(Policy = HRPermissions.WorkSchedule.View)]
     public async Task<IActionResult> GetAll(
+        [FromQuery] WorkScheduleFilterDto? filter,
         CancellationToken cancellationToken)
     {
-        var result = await _queries.GetAllAsync(cancellationToken);
+        var result = filter != null && (!string.IsNullOrWhiteSpace(filter.Name) || filter.IsDefault.HasValue)
+            ? await _queries.GetFilteredAsync(filter, cancellationToken)
+            : await _queries.GetAllAsync(cancellationToken);
 
         return Ok(result);
     }
@@ -44,6 +48,18 @@ public class WorkScheduleController : ControllerBase
 
         if (result == null)
             return NotFound();
+
+        return Ok(result);
+    }
+
+
+
+    [HttpGet("{id:int}/employees")]
+    [Authorize(Policy = HRPermissions.WorkSchedule.View)]
+    public async Task<IActionResult> GetEmployees(int id,
+        CancellationToken cancellationToken)
+    {
+        var result = await _queries.GetEmployeesByScheduleIdAsync(id, cancellationToken);
 
         return Ok(result);
     }

@@ -37,10 +37,12 @@ public class PermissionService : IPermissionService
 
     //================ GET ALL =================
     public async Task<Result<List<PermissionDto>>> GetAllAsync(
+        string? search = null,
         CancellationToken cancellationToken = default)
     {
         var permissions =
             await _permissionQueries.GetAllAsync(
+                search,
                 cancellationToken);
 
         return Result<List<PermissionDto>>

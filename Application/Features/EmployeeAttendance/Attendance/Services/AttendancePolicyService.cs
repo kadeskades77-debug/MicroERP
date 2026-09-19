@@ -34,20 +34,56 @@ public class AttendancePolicyService : IAttendancePolicyService
                 AbsentPenaltyPoints =
                     x.AbsentPenaltyPoints,
 
+                PartialAttendancePenaltyPoints =
+                    x.PartialAttendancePenaltyPoints,
+
+                UnpaidLeavePenaltyPoints =
+                    x.UnpaidLeavePenaltyPoints,
+
+                MonthlyAnnualLeaveLimit =
+                    x.MonthlyAnnualLeaveLimit,
+
+                AnnualLeavePenaltyPoints =
+                    x.AnnualLeavePenaltyPoints,
+
+                MonthlySickLeaveLimit =
+                    x.MonthlySickLeaveLimit,
+
+                SickLeavePenaltyPoints =
+                    x.SickLeavePenaltyPoints,
+
                 MissingCheckInPenaltyPoints =
                     x.MissingCheckInPenaltyPoints,
 
                 MissingCheckOutPenaltyPoints =
                     x.MissingCheckOutPenaltyPoints,
 
+                LateGraceMinutes =
+                    x.LateGraceMinutes,
+
                 LateMinutesPerPenaltyPoint =
                     x.LateMinutesPerPenaltyPoint,
+
+                LostTimeGraceMinutes =
+                    x.LostTimeGraceMinutes,
 
                 LostMinutesPerPenaltyPoint =
                     x.LostMinutesPerPenaltyPoint,
 
+                MonthlyEarlyLeaveLimit =
+                    x.MonthlyEarlyLeaveLimit,
+
+                EarlyLeavePenaltyPoints =
+                    x.EarlyLeavePenaltyPoints,
+
+                MinimumWorkMinutes =
+                    x.MinimumWorkMinutes,
+
                 MinimumPerformanceScore =
                     x.MinimumPerformanceScore,
+
+                MaximumPerformanceScore =
+                    x.MaximumPerformanceScore,
 
                 IsDefault = x.IsDefault
             })
@@ -74,20 +110,56 @@ public class AttendancePolicyService : IAttendancePolicyService
                 AbsentPenaltyPoints =
                     x.AbsentPenaltyPoints,
 
+                PartialAttendancePenaltyPoints =
+                    x.PartialAttendancePenaltyPoints,
+
+                UnpaidLeavePenaltyPoints =
+                    x.UnpaidLeavePenaltyPoints,
+
+                MonthlyAnnualLeaveLimit =
+                    x.MonthlyAnnualLeaveLimit,
+
+                AnnualLeavePenaltyPoints =
+                    x.AnnualLeavePenaltyPoints,
+
+                MonthlySickLeaveLimit =
+                    x.MonthlySickLeaveLimit,
+
+                SickLeavePenaltyPoints =
+                    x.SickLeavePenaltyPoints,
+
                 MissingCheckInPenaltyPoints =
                     x.MissingCheckInPenaltyPoints,
 
                 MissingCheckOutPenaltyPoints =
                     x.MissingCheckOutPenaltyPoints,
 
+                LateGraceMinutes =
+                    x.LateGraceMinutes,
+
                 LateMinutesPerPenaltyPoint =
                     x.LateMinutesPerPenaltyPoint,
+
+                LostTimeGraceMinutes =
+                    x.LostTimeGraceMinutes,
 
                 LostMinutesPerPenaltyPoint =
                     x.LostMinutesPerPenaltyPoint,
 
+                MonthlyEarlyLeaveLimit =
+                    x.MonthlyEarlyLeaveLimit,
+
+                EarlyLeavePenaltyPoints =
+                    x.EarlyLeavePenaltyPoints,
+
+                MinimumWorkMinutes =
+                    x.MinimumWorkMinutes,
+
                 MinimumPerformanceScore =
                     x.MinimumPerformanceScore,
+
+                MaximumPerformanceScore =
+                    x.MaximumPerformanceScore,
 
                 IsDefault = x.IsDefault
             })
@@ -136,17 +208,44 @@ public class AttendancePolicyService : IAttendancePolicyService
             PartialAttendancePenaltyPoints =
                 dto.PartialAttendancePenaltyPoints,
 
+            UnpaidLeavePenaltyPoints =
+                dto.UnpaidLeavePenaltyPoints,
+
+            MonthlyAnnualLeaveLimit =
+                dto.MonthlyAnnualLeaveLimit,
+
+            AnnualLeavePenaltyPoints =
+                dto.AnnualLeavePenaltyPoints,
+
+            MonthlySickLeaveLimit =
+                dto.MonthlySickLeaveLimit,
+
+            SickLeavePenaltyPoints =
+                dto.SickLeavePenaltyPoints,
+
             MissingCheckInPenaltyPoints =
                 dto.MissingCheckInPenaltyPoints,
 
             MissingCheckOutPenaltyPoints =
                 dto.MissingCheckOutPenaltyPoints,
 
+            LateGraceMinutes =
+                dto.LateGraceMinutes,
+
             LateMinutesPerPenaltyPoint =
                 dto.LateMinutesPerPenaltyPoint,
 
+            LostTimeGraceMinutes =
+                dto.LostTimeGraceMinutes,
+
             LostMinutesPerPenaltyPoint =
                 dto.LostMinutesPerPenaltyPoint,
+
+            MonthlyEarlyLeaveLimit =
+                dto.MonthlyEarlyLeaveLimit,
+
+            EarlyLeavePenaltyPoints =
+                dto.EarlyLeavePenaltyPoints,
 
             MinimumWorkMinutes =
                 dto.MinimumWorkMinutes,
@@ -209,6 +308,31 @@ public class AttendancePolicyService : IAttendancePolicyService
                 dto.PartialAttendancePenaltyPoints.Value;
 
 
+        if (dto.UnpaidLeavePenaltyPoints.HasValue)
+            policy.UnpaidLeavePenaltyPoints =
+                dto.UnpaidLeavePenaltyPoints.Value;
+
+
+        if (dto.MonthlyAnnualLeaveLimit.HasValue)
+            policy.MonthlyAnnualLeaveLimit =
+                dto.MonthlyAnnualLeaveLimit.Value;
+
+
+        if (dto.AnnualLeavePenaltyPoints.HasValue)
+            policy.AnnualLeavePenaltyPoints =
+                dto.AnnualLeavePenaltyPoints.Value;
+
+
+        if (dto.MonthlySickLeaveLimit.HasValue)
+            policy.MonthlySickLeaveLimit =
+                dto.MonthlySickLeaveLimit.Value;
+
+
+        if (dto.SickLeavePenaltyPoints.HasValue)
+            policy.SickLeavePenaltyPoints =
+                dto.SickLeavePenaltyPoints.Value;
+
+
         if (dto.MissingCheckInPenaltyPoints.HasValue)
             policy.MissingCheckInPenaltyPoints =
                 dto.MissingCheckInPenaltyPoints.Value;
@@ -219,13 +343,34 @@ public class AttendancePolicyService : IAttendancePolicyService
                 dto.MissingCheckOutPenaltyPoints.Value;
 
 
+        if (dto.LateGraceMinutes.HasValue)
+            policy.LateGraceMinutes =
+                dto.LateGraceMinutes.Value;
+
+
         if (dto.LateMinutesPerPenaltyPoint.HasValue)
             policy.LateMinutesPerPenaltyPoint =
                 dto.LateMinutesPerPenaltyPoint.Value;
 
+
+        if (dto.LostTimeGraceMinutes.HasValue)
+            policy.LostTimeGraceMinutes =
+                dto.LostTimeGraceMinutes.Value;
+
+
         if (dto.LostMinutesPerPenaltyPoint.HasValue)
             policy.LostMinutesPerPenaltyPoint =
                 dto.LostMinutesPerPenaltyPoint.Value;
+
+
+        if (dto.MonthlyEarlyLeaveLimit.HasValue)
+            policy.MonthlyEarlyLeaveLimit =
+                dto.MonthlyEarlyLeaveLimit.Value;
+
+
+        if (dto.EarlyLeavePenaltyPoints.HasValue)
+            policy.EarlyLeavePenaltyPoints =
+                dto.EarlyLeavePenaltyPoints.Value;
 
 
         if (dto.MinimumWorkMinutes.HasValue)
@@ -259,9 +404,6 @@ public class AttendancePolicyService : IAttendancePolicyService
                 if (oldDefault != null)
                 {
                     oldDefault.IsDefault = false;
-
-                    await _context.SaveChangesAsync(
-                        cancellationToken);
                 }
 
 
@@ -333,51 +475,60 @@ public class AttendancePolicyService : IAttendancePolicyService
 
             Name = policy.Name,
 
-
-            // خصم الغياب
             AbsentPenaltyPoints =
                 policy.AbsentPenaltyPoints,
 
-
-            // خصم الحضور الجزئي
             PartialAttendancePenaltyPoints =
                 policy.PartialAttendancePenaltyPoints,
 
+            UnpaidLeavePenaltyPoints =
+                policy.UnpaidLeavePenaltyPoints,
 
-            // خصم نسيان تسجيل الدخول
+            MonthlyAnnualLeaveLimit =
+                policy.MonthlyAnnualLeaveLimit,
+
+            AnnualLeavePenaltyPoints =
+                policy.AnnualLeavePenaltyPoints,
+
+            MonthlySickLeaveLimit =
+                policy.MonthlySickLeaveLimit,
+
+            SickLeavePenaltyPoints =
+                policy.SickLeavePenaltyPoints,
+
             MissingCheckInPenaltyPoints =
                 policy.MissingCheckInPenaltyPoints,
 
-
-            // خصم نسيان تسجيل الخروج
             MissingCheckOutPenaltyPoints =
                 policy.MissingCheckOutPenaltyPoints,
+
+            LateGraceMinutes =
+                policy.LateGraceMinutes,
+
+            LateMinutesPerPenaltyPoint =
+                policy.LateMinutesPerPenaltyPoint,
+
+            LostTimeGraceMinutes =
+                policy.LostTimeGraceMinutes,
 
             LostMinutesPerPenaltyPoint =
                 policy.LostMinutesPerPenaltyPoint,
 
+            MonthlyEarlyLeaveLimit =
+                policy.MonthlyEarlyLeaveLimit,
 
-            // كل كم دقيقة تأخير = نقطة
-            LateMinutesPerPenaltyPoint =
-                policy.LateMinutesPerPenaltyPoint,
+            EarlyLeavePenaltyPoints =
+                policy.EarlyLeavePenaltyPoints,
 
-
-            // الحد الأدنى لدقائق العمل
             MinimumWorkMinutes =
                 policy.MinimumWorkMinutes,
 
-
-            // أقل تقييم
             MinimumPerformanceScore =
                 policy.MinimumPerformanceScore,
 
-
-            // أعلى تقييم
             MaximumPerformanceScore =
                 policy.MaximumPerformanceScore,
 
-
-            // السياسة الافتراضية
             IsDefault =
                 policy.IsDefault
         };

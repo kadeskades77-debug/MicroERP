@@ -150,5 +150,17 @@ namespace Micro_ERP.Controllers.EmployeeControllers
                 await _departmentService
                     .GetDepartmentsWithoutManagerAsync(cancellationToken));
         }
+
+        [HttpGet("deleted")]
+        [Authorize(Policy = HRPermissions.Department.Delete)]
+        public async Task<IActionResult> GetDeleted(
+            CancellationToken cancellationToken)
+        {
+            var result =
+                await _departmentService.GetDeletedAsync(
+                    cancellationToken);
+
+            return Ok(result);
+        }
     }
 }

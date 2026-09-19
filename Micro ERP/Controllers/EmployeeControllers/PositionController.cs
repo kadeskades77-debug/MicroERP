@@ -1,4 +1,5 @@
-﻿using MicroERP.Application.Features.Positions.DTOs;
+﻿using MicroERP.Application.Common.Models;
+using MicroERP.Application.Features.Positions.DTOs;
 using MicroERP.Application.Features.Positions.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -19,16 +20,44 @@ public class PositionController : BaseApiController
     }
 
     // =========================================================
-    // Get All
+    // Get All (Paged)
     // =========================================================
 
     [HttpGet]
     [Authorize(Policy = HRPermissions.Employee.View)]
     public async Task<IActionResult> GetAll(
-        CancellationToken cancellationToken)
+        [FromQuery] string? search,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
     {
         var result =
             await _positionService.GetAllAsync(
+                search,
+                pageNumber,
+                pageSize,
+                cancellationToken);
+
+        return HandleResult(result);
+    }
+
+    // =========================================================
+    // Get Deleted (Paged)
+    // =========================================================
+
+    [HttpGet("deleted")]
+    [Authorize(Policy = HRPermissions.Employee.Delete)]
+    public async Task<IActionResult> GetDeleted(
+        [FromQuery] string? search,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var result =
+            await _positionService.GetDeletedAsync(
+                search,
+                pageNumber,
+                pageSize,
                 cancellationToken);
 
         return HandleResult(result);

@@ -847,6 +847,10 @@ namespace MicroERP.Persistence.Migrations
 
                     b.HasIndex("Status", "IsPaid");
 
+                    b.HasIndex("EmployeeId", "StartDateTime", "EndDateTime", "Source")
+                        .IsUnique()
+                        .HasFilter("[Status] IN (1, 2)");
+
                     b.ToTable("EmployeeOvertimes");
                 });
 
@@ -1599,6 +1603,9 @@ namespace MicroERP.Persistence.Migrations
                     b.HasIndex("NameAr")
                         .IsUnique();
 
+                    b.HasIndex("NameEn")
+                        .IsUnique();
+
                     b.ToTable("Departments");
                 });
 
@@ -1811,6 +1818,123 @@ namespace MicroERP.Persistence.Migrations
                     b.HasIndex("NameEn");
 
                     b.ToTable("Positions", (string)null);
+                });
+
+            modelBuilder.Entity("MicroERP.Domin.Entities.Employees.WorkforceHistory", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("EmployeeCount")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Month")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Year", "Month")
+                        .IsUnique();
+
+                    b.ToTable("WorkforceHistories", (string)null);
+                });
+
+            modelBuilder.Entity("MicroERP.Domin.Entities.Notifications.Notification", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("EntityId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("EntityType")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsRead")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Module")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<int>("Priority")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ReadAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("RecipientUserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(250)
+                        .HasColumnType("nvarchar(250)");
+
+                    b.Property<int>("Type")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RecipientUserId", "IsRead", "CreatedOn")
+                        .HasDatabaseName("IX_Notifications_RecipientUser_IsRead_CreatedOn");
+
+                    b.ToTable("Notifications", (string)null);
                 });
 
             modelBuilder.Entity("MicroERP.Domin.Entities.Payrolls.EmployeeBankAccount", b =>
@@ -2655,6 +2779,9 @@ namespace MicroERP.Persistence.Migrations
                         .HasColumnType("bit");
 
                     b.Property<int>("MaxHoursPerDay")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MinimumNormalOvertimeMinutes")
                         .HasColumnType("int");
 
                     b.Property<int>("MinimumWeekendHolidayWorkMinutes")
@@ -3743,6 +3870,17 @@ namespace MicroERP.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Employee");
+                });
+
+            modelBuilder.Entity("MicroERP.Domin.Entities.Notifications.Notification", b =>
+                {
+                    b.HasOne("MicroERP.Domin.Identity.ApplicationUser", "RecipientUser")
+                        .WithMany()
+                        .HasForeignKey("RecipientUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("RecipientUser");
                 });
 
             modelBuilder.Entity("MicroERP.Domin.Entities.Payrolls.EmployeeBankAccount", b =>

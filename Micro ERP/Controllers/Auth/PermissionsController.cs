@@ -24,10 +24,12 @@ public class PermissionsController : BaseApiController
     [HttpGet]
     [Authorize(Policy = RolePermissionPermissions.Permission.View)]
     public async Task<IActionResult> GetAll(
+        [FromQuery] string? search,
         CancellationToken cancellationToken)
     {
         return HandleResult(
             await _permissionService.GetAllAsync(
+                search,
                 cancellationToken));
     }
 

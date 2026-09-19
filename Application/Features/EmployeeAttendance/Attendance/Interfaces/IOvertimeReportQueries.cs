@@ -26,5 +26,10 @@ namespace MicroERP.Application.Features.EmployeeAttendance.Attendance.Interfaces
          GetEmployeeOvertimeSourceReportAsync(
          OvertimeReportFilterDto filter,
          CancellationToken cancellationToken = default);
+
+        Task<Result<OvertimeReportUnifiedDto>>
+         GetOvertimeReportUnifiedAsync(
+         OvertimeReportFilterDto filter,
+         CancellationToken cancellationToken = default);
     }
 }

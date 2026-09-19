@@ -43,4 +43,10 @@ public static class AuditActions
     public const string RemovePermissionGroup = nameof(RemovePermissionGroup);
 
     public const string AssignManager = nameof(AssignManager);
+
+    public const string Approve = nameof(Approve);
+
+    public const string Reject = nameof(Reject);
+
+    public const string Cancel = nameof(Cancel);
 }

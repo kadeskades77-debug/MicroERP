@@ -353,6 +353,8 @@ using (var scope = app.Services.CreateScope())
     var context = scope.ServiceProvider
         .GetRequiredService<ApplicationDbContext>();
 
+    await WorkforceHistorySeeder.SeedAsync(context);
+
     // await AttendancePolicySeeder.SeedAsync(context);
      //await EmployeeEvaluationSeeder.SeedAsync(context);
    // await AttendanceLogSeeder.SeedAsync(context,app.Services);

@@ -39,7 +39,7 @@ public static class DependencyInjection
 
         services.AddScoped<IJwtService, JwtService>();
 
-        services.AddScoped<IdentityService, dentityService>();
+        services.AddScoped<Application.Features.Authorization.Auth.Interfaces.IdentityService, Infrastructure.Services.IdentityService>();
 
         services.AddScoped<ICredentialGenerator, CredentialsGenerator>();
 
@@ -80,6 +80,10 @@ public static class DependencyInjection
         // Leave Background Jobs
 
         services.AddHostedService<YearlyLeaveBalanceJob>();
+
+        // Workforce History Background Job
+
+        services.AddHostedService<WorkforceHistoryMonthlyJob>();
 
 
         return services;

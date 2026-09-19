@@ -6,5 +6,6 @@ public interface IAttendanceCalculator
 {
     Task CalculateAsync(
         AttendanceRecord attendance,
+        List<string>? errors = null,
         CancellationToken cancellationToken = default);
 }

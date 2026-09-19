@@ -22,10 +22,13 @@ public class PermissionGroupsController : BaseApiController
     [HttpGet]
     [Authorize(Policy = RolePermissionPermissions.PermissionGroup.View)]
     public async Task<IActionResult> GetAll(
+        [FromQuery] string? search,
         CancellationToken cancellationToken)
     {
         return HandleResult(
-            await _service.GetAllAsync(cancellationToken));
+            await _service.GetAllAsync(
+                search,
+                cancellationToken));
     }
 
     [HttpGet("{id:int}")]
@@ -74,7 +77,7 @@ public class PermissionGroupsController : BaseApiController
                 id,
                 dto, cancellationToken);
 
-        return Ok(result);
+        return HandleResult(result);
     }
 
     [HttpDelete("{id}/allpermissions")]
@@ -126,6 +129,7 @@ public class PermissionGroupsController : BaseApiController
     }
 
     [HttpGet("lookup")]
+    [Authorize(Policy = RolePermissionPermissions.PermissionGroup.View)]
     public async Task<IActionResult> Lookup(
         CancellationToken cancellationToken)
     {

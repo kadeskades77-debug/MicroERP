@@ -153,6 +153,20 @@ public class EmployeeOvertimeService
 
 
         // =========================================================
+        // Minimum Normal Overtime Minutes (eligibility threshold)
+        // =========================================================
+
+        if (overtimePolicy.MinimumNormalOvertimeMinutes > 0 &&
+            totalMinutes < overtimePolicy.MinimumNormalOvertimeMinutes)
+        {
+            return Result.Failure(
+                $"Overtime must be at least " +
+                $"{overtimePolicy.MinimumNormalOvertimeMinutes} " +
+                "minutes to be eligible.");
+        }
+
+
+        // =========================================================
         // Validate Outside Official Working Hours
         // =========================================================
         //
@@ -478,15 +492,18 @@ public class EmployeeOvertimeService
                 "End time must be greater than start time.");
         }
 
-        var overlap =
-       await _context.EmployeeOvertimes
-       .AnyAsync(
-           x =>
-           x.Id != id &&
-           x.EmployeeId == overtime.EmployeeId &&
-           x.StartDateTime < newEndDateTime &&
-           x.EndDateTime > newStartDateTime ,
-           cancellationToken);
+var overlap =
+        await _context.EmployeeOvertimes
+        .AsNoTracking()
+        .AnyAsync(
+            x =>
+            x.Id != id &&
+            x.EmployeeId == overtime.EmployeeId &&
+            x.StartDateTime < newEndDateTime &&
+            x.EndDateTime > newStartDateTime &&
+            x.Status != OvertimeStatus.Rejected &&
+            x.Status != OvertimeStatus.Cancelled,
+            cancellationToken);
 
         var oldValues = new
         {
@@ -502,11 +519,77 @@ public class EmployeeOvertimeService
 
 
 
-        if (overlap)
+if (overlap)
         {
             return Result.Failure(
                 "Overtime overlaps with another request.");
         }
+
+
+        // =========================================================
+        // Validate Outside Official Working Hours
+        // =========================================================
+        //
+        // For an overnight overtime period, validate every
+        // calendar-day portion against the employee's schedule.
+
+        var workSchedule =
+            await _context.Employees
+                .Where(x => x.Id == overtime.EmployeeId && x.IsActive)
+                .Select(x => x.WorkSchedule)
+                .FirstOrDefaultAsync(cancellationToken);
+
+        if (workSchedule == null)
+        {
+            return Result.Failure(
+                "Employee work schedule not found.");
+        }
+
+        var currentDate =
+            DateOnly.FromDateTime(
+                newStartDateTime);
+
+        var endDate =
+            DateOnly.FromDateTime(
+                newEndDateTime);
+
+        while (currentDate <= endDate)
+        {
+            var dayStart =
+                currentDate == DateOnly.FromDateTime(
+                    newStartDateTime)
+                    ? newStartDateTime
+                    : currentDate.ToDateTime(
+                        TimeOnly.MinValue);
+
+            var dayEnd =
+                currentDate == endDate
+                    ? newEndDateTime
+                    : currentDate.AddDays(1)
+                        .ToDateTime(
+                            TimeOnly.MinValue);
+
+            var startTime =
+                TimeOnly.FromDateTime(dayStart);
+
+            var endTime =
+                currentDate == endDate
+                    ? TimeOnly.FromDateTime(dayEnd)
+                    : TimeOnly.MaxValue;
+
+            if (IsOverlappingOfficialShift(
+                 newStartDateTime,
+                 newEndDateTime,
+                 workSchedule))
+            {
+                return Result.Failure(
+                    "Overtime must be outside official working hours.");
+            }
+
+            currentDate =
+                currentDate.AddDays(1);
+        }
+
 
         var totalMinutes =
        CalculateMinutes(
@@ -519,10 +602,24 @@ public class EmployeeOvertimeService
         var minutesValidation =
        ValidateOvertimeMinutes(totalMinutes,policy.MaxHoursPerDay);
 
-        if (!minutesValidation.Success)
+if (!minutesValidation.Success)
         {
             return minutesValidation;
         }
+
+        // =========================================================
+        // Minimum Normal Overtime Minutes (eligibility threshold)
+        // =========================================================
+
+        if (policy.MinimumNormalOvertimeMinutes > 0 &&
+            totalMinutes < policy.MinimumNormalOvertimeMinutes)
+        {
+            return Result.Failure(
+                $"Overtime must be at least " +
+                $"{policy.MinimumNormalOvertimeMinutes} " +
+                "minutes to be eligible.");
+        }
+
 
         var hourlyRate =
             dto.HourlyRate ??

@@ -14,6 +14,7 @@ namespace MicroERP.Application.Features.Authorization.PermissionGroups.Interface
             CancellationToken cancellationToken = default);
 
         Task<List<PermissionGroupDto>> GetAllAsync(
+            string? search = null,
             CancellationToken cancellationToken = default);
 
         Task<bool> ExistsByKeyAsync(

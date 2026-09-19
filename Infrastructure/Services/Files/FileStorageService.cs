@@ -4,6 +4,7 @@ using MicroERP.Infrastructure.Services.Files;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Options;
+using System.IO;
 
 namespace MicroERP.Infrastructure.Services.Files;
 
@@ -442,6 +443,99 @@ public class FileStorageService : IFileStorageService
         return Task.FromResult(
             Result.Succeeded(
                 "File deleted successfully."));
+    }
+
+    // =========================================================
+    // Get File Stream
+    // =========================================================
+
+    public async Task<Result<FileStreamResult>> GetFileAsync(
+        string filePath,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+        {
+            return Result<FileStreamResult>.Failure("File path is required.");
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var normalizedPath = NormalizeRelativePath(filePath);
+
+        if (string.IsNullOrWhiteSpace(normalizedPath))
+        {
+            return Result<FileStreamResult>.Failure("Invalid file path.");
+        }
+
+        if (ContainsParentTraversal(normalizedPath))
+        {
+            return Result<FileStreamResult>.Failure("Invalid file path.");
+        }
+
+        string fullPath;
+        try
+        {
+            fullPath = GetSafeFullPath(normalizedPath);
+        }
+        catch
+        {
+            return Result<FileStreamResult>.Failure("Invalid file path.");
+        }
+
+        if (!File.Exists(fullPath))
+        {
+            return Result<FileStreamResult>.Failure("File not found.");
+        }
+
+        try
+        {
+            var stream = new FileStream(
+                fullPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: 64 * 1024,
+                useAsync: true);
+
+            var extension = Path.GetExtension(fullPath).ToLowerInvariant();
+            var contentType = GetContentType(extension);
+            var fileName = Path.GetFileName(fullPath);
+
+            var result = new FileStreamResult(stream, contentType, fileName);
+            return Result<FileStreamResult>.Succeeded(result);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            return Result<FileStreamResult>.Failure("Unable to access file.");
+        }
+        catch (PathTooLongException)
+        {
+            return Result<FileStreamResult>.Failure("File path is too long.");
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return Result<FileStreamResult>.Failure("Storage directory was not found.");
+        }
+        catch (IOException)
+        {
+            return Result<FileStreamResult>.Failure("Unable to read file.");
+        }
+    }
+
+    private static string GetContentType(string extension)
+    {
+        return extension switch
+        {
+            ".pdf" => "application/pdf",
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".png" => "image/png",
+            ".doc" => "application/msword",
+            ".docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ".xls" => "application/vnd.ms-excel",
+            ".xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ".txt" => "text/plain",
+            _ => "application/octet-stream"
+        };
     }
 
     // =========================================================

@@ -2,9 +2,13 @@
 using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Common.Mappings;
 using MicroERP.Application.Common.Models;
+using MicroERP.Application.Features.Audit.Interfaces;
 using MicroERP.Application.Features.Leaves.EmployeeLeaveBalances.Interfaces;
 using MicroERP.Application.Features.Leaves.EmployeeLeaves.DTOs;
 using MicroERP.Application.Features.Leaves.EmployeeLeaves.Interfaces;
+using MicroERP.Application.Features.Notifications.DTOs;
+using MicroERP.Application.Features.Notifications.Interfaces;
+using MicroERP.Domain.Audit;
 using MicroERP.Domin.Entities;
 using MicroERP.Domin.Entities.EmployeeLeaves;
 using MicroERP.Domin.Enums;
@@ -19,16 +23,26 @@ public class EmployeeLeaveService : IEmployeeLeaveService
     private readonly IEmployeeLeaveQueries _queries;
     private readonly ILeaveBalanceGenerator _leaveBalanceGenerator;
     private readonly IFileStorageService _fileStorage;
+    private readonly IAuditService _auditService;
+    private readonly INotificationService _notificationService;
+    private readonly INotificationRecipientResolver _notificationRecipientResolver;
+
     public EmployeeLeaveService(
         IApplicationDbContext context,
         IEmployeeLeaveQueries queries,
         ILeaveBalanceGenerator leaveBalanceGenerator,
-        IFileStorageService fileStorage)
+        IFileStorageService fileStorage,
+        IAuditService auditService,
+        INotificationService notificationService,
+        INotificationRecipientResolver notificationRecipientResolver)
     {
         _context = context;
         _queries = queries;
         _leaveBalanceGenerator = leaveBalanceGenerator;
         _fileStorage = fileStorage;
+        _auditService = auditService;
+        _notificationService = notificationService;
+        _notificationRecipientResolver = notificationRecipientResolver;
     }
 
 
@@ -476,6 +490,22 @@ public class EmployeeLeaveService : IEmployeeLeaveService
         await _context.SaveChangesAsync(
             cancellationToken);
 
+        await _auditService.LogAsync(
+            AuditActions.Create,
+            nameof(EmployeeLeave),
+            leave.Id.ToString(),
+            null,
+            new
+            {
+                leave.EmployeeId,
+                leave.LeaveType,
+                leave.StartDate,
+                leave.EndDate,
+                leave.TotalDays,
+                leave.Reason,
+                leave.Status
+            });
+
 
 
         var createdLeave =
@@ -494,7 +524,49 @@ public class EmployeeLeaveService : IEmployeeLeaveService
 
         result.WarningMessage = warningMessage;
 
+        try
+        {
+            var employee = await _context.Employees
+                .Include(x => x.User)
+                .FirstOrDefaultAsync(x => x.Id == employeeId, cancellationToken);
 
+            if (employee is not null)
+            {
+                await _notificationService.CreateAsync(new CreateNotificationDto
+                {
+                    RecipientUserId = employee.UserId,
+                    Title = "Leave Request Submitted",
+                    Message = $"Your {dto.LeaveType} leave request from {dto.StartDate:MMM dd, yyyy} to {dto.EndDate:MMM dd, yyyy} has been submitted and is pending approval.",
+                    Type = NotificationType.Info,
+                    Priority = NotificationPriority.Normal,
+                    Module = "Leave",
+                    EntityType = "EmployeeLeave",
+                    EntityId = leave.Id
+                }, cancellationToken);
+
+                var approverUserId = await _notificationRecipientResolver
+                    .ResolveAdministrativeRecipientAsync(employeeId, employee.DepartmentId, cancellationToken);
+
+                if (!string.IsNullOrWhiteSpace(approverUserId))
+                {
+                    await _notificationService.CreateAsync(new CreateNotificationDto
+                    {
+                        RecipientUserId = approverUserId,
+                        Title = "Leave Request Pending Approval",
+                        Message = $"A {dto.LeaveType} leave request from {employee.User.FullName} ({dto.StartDate:MMM dd, yyyy} to {dto.EndDate:MMM dd, yyyy}, {totalDays} days) requires your approval.",
+                        Type = NotificationType.Info,
+                        Priority = NotificationPriority.Normal,
+                        Module = "Leave",
+                        EntityType = "EmployeeLeave",
+                        EntityId = leave.Id
+                    }, cancellationToken);
+                }
+            }
+        }
+        catch
+        {
+            // Notification failure must not affect the Leave operation.
+        }
 
         return Result<LeaveDto>.Succeeded(result);
     }
@@ -704,6 +776,22 @@ public class EmployeeLeaveService : IEmployeeLeaveService
         await _context.SaveChangesAsync(
             cancellationToken);
 
+        await _auditService.LogAsync(
+            AuditActions.Update,
+            nameof(EmployeeLeave),
+            leave.Id.ToString(),
+            null,
+            new
+            {
+                leave.EmployeeId,
+                leave.LeaveType,
+                leave.StartDate,
+                leave.EndDate,
+                leave.TotalDays,
+                leave.Reason,
+                leave.Status
+            });
+
 
 
         var updatedLeave =
@@ -750,6 +838,20 @@ public class EmployeeLeaveService : IEmployeeLeaveService
 
         await _context.SaveChangesAsync(
             cancellationToken);
+
+        await _auditService.LogAsync(
+            AuditActions.Delete,
+            nameof(EmployeeLeave),
+            leave.Id.ToString(),
+            null,
+            new
+            {
+                leave.EmployeeId,
+                leave.LeaveType,
+                leave.StartDate,
+                leave.EndDate,
+                leave.Status
+            });
 
 
 
@@ -896,10 +998,51 @@ public class EmployeeLeaveService : IEmployeeLeaveService
             await _context.SaveChangesAsync(
                 cancellationToken);
 
-
+            await _auditService.LogAsync(
+                AuditActions.Approve,
+                nameof(EmployeeLeave),
+                leave.Id.ToString(),
+                null,
+                new
+                {
+                    leave.EmployeeId,
+                    leave.LeaveType,
+                    leave.StartDate,
+                    leave.EndDate,
+                    leave.TotalDays,
+                    leave.Status,
+                    leave.ApprovedByUserId,
+                    leave.ApprovedOn
+                });
 
             await transaction.CommitAsync(
                 cancellationToken);
+
+            try
+            {
+                var employee = await _context.Employees
+                    .Include(x => x.User)
+                    .FirstOrDefaultAsync(x => x.Id == leave.EmployeeId, cancellationToken);
+
+                if (employee is not null)
+                {
+                    await _notificationService.CreateAsync(new CreateNotificationDto
+                    {
+                        RecipientUserId = employee.UserId,
+                        Title = "Leave Request Approved",
+                        Message = $"Your {leave.LeaveType} leave request from {leave.StartDate:MMM dd, yyyy} to {leave.EndDate:MMM dd, yyyy} ({leave.TotalDays} days) has been approved.",
+                        Type = NotificationType.Success,
+                        Priority = NotificationPriority.Normal,
+                        Module = "Leave",
+                        EntityType = "EmployeeLeave",
+                        EntityId = leave.Id
+                    }, cancellationToken);
+                }
+            }
+            catch
+            {
+                // Notification failure must not affect the Leave operation.
+            }
 
 
 
@@ -979,6 +1122,49 @@ public class EmployeeLeaveService : IEmployeeLeaveService
 
         await _context.SaveChangesAsync(
             cancellationToken);
+
+        await _auditService.LogAsync(
+            AuditActions.Reject,
+            nameof(EmployeeLeave),
+            leave.Id.ToString(),
+            null,
+            new
+            {
+                leave.EmployeeId,
+                leave.LeaveType,
+                leave.StartDate,
+                leave.EndDate,
+                leave.Status,
+                leave.RejectedByUserId,
+                leave.RejectedOn,
+                leave.RejectionReason
+            });
+
+        try
+        {
+            var employee = await _context.Employees
+                .Include(x => x.User)
+                .FirstOrDefaultAsync(x => x.Id == leave.EmployeeId, cancellationToken);
+
+            if (employee is not null)
+            {
+                await _notificationService.CreateAsync(new CreateNotificationDto
+                {
+                    RecipientUserId = employee.UserId,
+                    Title = "Leave Request Rejected",
+                    Message = $"Your {leave.LeaveType} leave request from {leave.StartDate:MMM dd, yyyy} to {leave.EndDate:MMM dd, yyyy} ({leave.TotalDays} days) has been rejected. Reason: {dto.RejectionReason}",
+                    Type = NotificationType.Warning,
+                    Priority = NotificationPriority.Normal,
+                    Module = "Leave",
+                    EntityType = "EmployeeLeave",
+                    EntityId = leave.Id
+                }, cancellationToken);
+            }
+        }
+        catch
+        {
+            // Notification failure must not affect the Leave operation.
+        }
 
 
 
@@ -1151,8 +1337,52 @@ public class EmployeeLeaveService : IEmployeeLeaveService
             await _context.SaveChangesAsync(
                 cancellationToken);
 
+            await _auditService.LogAsync(
+                AuditActions.Cancel,
+                nameof(EmployeeLeave),
+                leave.Id.ToString(),
+                null,
+                new
+                {
+                    leave.EmployeeId,
+                    leave.LeaveType,
+                    leave.StartDate,
+                    leave.EndDate,
+                    leave.Status,
+                    leave.ModifiedBy
+                });
+
             await transaction.CommitAsync(
                 cancellationToken);
+
+            try
+            {
+                var employee = await _context.Employees
+                    .Include(x => x.User)
+                    .FirstOrDefaultAsync(x => x.Id == leave.EmployeeId, cancellationToken);
+
+                if (employee is not null)
+                {
+                    var balanceRestored = leave.SickDays > 0 || leave.EmergencyDays > 0 || leave.AnnualDays > 0;
+                    var balanceMessage = balanceRestored ? " Your leave balance has been restored." : "";
+
+                    await _notificationService.CreateAsync(new CreateNotificationDto
+                    {
+                        RecipientUserId = employee.UserId,
+                        Title = "Leave Request Cancelled",
+                        Message = $"Your {leave.LeaveType} leave request from {leave.StartDate:MMM dd, yyyy} to {leave.EndDate:MMM dd, yyyy} ({leave.TotalDays} days) has been cancelled.{balanceMessage}",
+                        Type = NotificationType.Info,
+                        Priority = NotificationPriority.Normal,
+                        Module = "Leave",
+                        EntityType = "EmployeeLeave",
+                        EntityId = leave.Id
+                    }, cancellationToken);
+                }
+            }
+            catch
+            {
+                // Notification failure must not affect the Leave operation.
+            }
 
 
 

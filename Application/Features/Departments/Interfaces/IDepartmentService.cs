@@ -46,4 +46,7 @@ public interface IDepartmentService
 
     Task<Result<List<LookupDto>>> GetDepartmentsWithoutManagerAsync(
     CancellationToken cancellationToken = default);
+
+    Task<Result<List<DepartmentListDto>>> GetDeletedAsync(
+        CancellationToken cancellationToken = default);
 }

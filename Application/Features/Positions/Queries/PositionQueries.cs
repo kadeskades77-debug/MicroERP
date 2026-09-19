@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using MicroERP.Application.Features.Positions.Interfaces;
 using MicroERP.Application.Common.Interfaces;
+using MicroERP.Application.Common.Models;
 using MicroERP.Domin.Entities.Employees;
 
 namespace MicroERP.Application.Features.Positions.Queries;
@@ -28,6 +29,90 @@ public class PositionQueries : IPositionQueries
             .AsNoTracking()
             .OrderBy(x => x.NameEn)
             .ToListAsync(cancellationToken);
+    }
+
+    public async Task<PagedResult<Position>> GetPagedAsync(
+        string? search,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var query =
+            _context.Positions
+                .AsNoTracking()
+                .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLower();
+
+            query = query.Where(x =>
+                x.Code.ToLower().Contains(term) ||
+                x.NameEn.ToLower().Contains(term) ||
+                x.NameAr.ToLower().Contains(term));
+        }
+
+        var totalCount =
+            await query.CountAsync(cancellationToken);
+
+        pageNumber = Math.Max(1, pageNumber);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        var items =
+            await query
+                .OrderBy(x => x.NameEn)
+                .Skip((pageNumber - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync(cancellationToken);
+
+        return new PagedResult<Position>(
+            items,
+            totalCount,
+            pageNumber,
+            pageSize);
+    }
+
+    public async Task<PagedResult<Position>> GetDeletedPagedAsync(
+        string? search,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var query =
+            _context.Positions
+                .AsNoTracking()
+                .IgnoreQueryFilters()
+                .Where(x => x.IsDeleted)
+                .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLower();
+
+            query = query.Where(x =>
+                x.Code.ToLower().Contains(term) ||
+                x.NameEn.ToLower().Contains(term) ||
+                x.NameAr.ToLower().Contains(term));
+        }
+
+        var totalCount =
+            await query.CountAsync(cancellationToken);
+
+        pageNumber = Math.Max(1, pageNumber);
+        pageSize = Math.Clamp(pageSize, 1, 100);
+
+        var items =
+            await query
+                .OrderBy(x => x.NameEn)
+                .Skip((pageNumber - 1) * pageSize)
+                .Take(pageSize)
+                .ToListAsync(cancellationToken);
+
+        return new PagedResult<Position>(
+            items,
+            totalCount,
+            pageNumber,
+            pageSize);
     }
 
     public async Task<bool> CodeExistsAsync(

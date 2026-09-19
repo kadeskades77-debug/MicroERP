@@ -8,7 +8,8 @@ namespace MicroERP.Application.Common.Mappings
     {
         public WorkScheduleProfile()
         {
-            CreateMap<WorkSchedule, WorkScheduleDto>();
+            CreateMap<WorkSchedule, WorkScheduleDto>()
+                .ForMember(dest => dest.EmployeeCount, opt => opt.Ignore());
 
             CreateMap<CreateWorkScheduleDto, WorkSchedule>();
 

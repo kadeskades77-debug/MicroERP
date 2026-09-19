@@ -14,7 +14,16 @@ public interface IPositionService
         int id,
         CancellationToken cancellationToken = default);
 
-    Task<Result<List<PositionListDto>>> GetAllAsync(
+    Task<Result<PagedResult<PositionListDto>>> GetAllAsync(
+        string? search,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<PagedResult<PositionListDto>>> GetDeletedAsync(
+        string? search,
+        int pageNumber,
+        int pageSize,
         CancellationToken cancellationToken = default);
 
     Task<Result> UpdateAsync(

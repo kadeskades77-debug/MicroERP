@@ -3,6 +3,8 @@ using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.Leaves.EmployeeSpecialLeaves.DTOs;
 using MicroERP.Application.Features.Leaves.EmployeeSpecialLeaves.Interfaces;
+using MicroERP.Application.Features.Notifications.DTOs;
+using MicroERP.Application.Features.Notifications.Interfaces;
 using MicroERP.Domin.Entities.EmployeeLeaves;
 using MicroERP.Domin.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -14,15 +16,18 @@ public class EmployeeSpecialLeaveService : IEmployeeSpecialLeaveService
     private readonly IApplicationDbContext _context;
     private readonly IEmployeeSpecialLeaveQueries _queries;
     private readonly IFileStorageService _fileStorage;
+    private readonly INotificationService _notificationService;
 
     public EmployeeSpecialLeaveService(
         IApplicationDbContext context,
         IEmployeeSpecialLeaveQueries queries,
-        IFileStorageService fileStorage)
+        IFileStorageService fileStorage,
+        INotificationService notificationService)
     {
         _context = context;
         _queries = queries;
         _fileStorage = fileStorage;
+        _notificationService = notificationService;
     }
 
 
@@ -180,6 +185,32 @@ public class EmployeeSpecialLeaveService : IEmployeeSpecialLeaveService
 
         await _context.SaveChangesAsync(cancellationToken);
 
+        try
+        {
+            var employee = await _context.Employees
+                .Include(x => x.User)
+                .FirstOrDefaultAsync(x => x.Id == employeeId, cancellationToken);
+
+            if (employee is not null)
+            {
+                await _notificationService.CreateAsync(new CreateNotificationDto
+                {
+                    RecipientUserId = employee.UserId,
+                    Title = "Special Leave Granted",
+                    Message = $"A {dto.Type} leave has been granted from {startDate:MMM dd, yyyy} to {endDate:MMM dd, yyyy} ({totalDays} days).",
+                    Type = NotificationType.Success,
+                    Priority = NotificationPriority.Normal,
+                    Module = "Leave",
+                    EntityType = "EmployeeSpecialLeave",
+                    EntityId = leave.Id
+                }, cancellationToken);
+            }
+        }
+        catch
+        {
+            // Notification failure must not affect the operation.
+        }
+
 
         var result =
             await _queries.GetByIdAsync(
@@ -230,6 +261,32 @@ public class EmployeeSpecialLeaveService : IEmployeeSpecialLeaveService
         leave.ModifiedOn = DateTime.UtcNow;
 
         await _context.SaveChangesAsync(cancellationToken);
+
+        try
+        {
+            var employee = await _context.Employees
+                .Include(x => x.User)
+                .FirstOrDefaultAsync(x => x.Id == leave.EmployeeId, cancellationToken);
+
+            if (employee is not null)
+            {
+                await _notificationService.CreateAsync(new CreateNotificationDto
+                {
+                    RecipientUserId = employee.UserId,
+                    Title = "Special Leave Cancelled",
+                    Message = $"Your {leave.Type} leave from {leave.StartDate:MMM dd, yyyy} to {leave.EndDate:MMM dd, yyyy} ({leave.TotalDays} days) has been cancelled.",
+                    Type = NotificationType.Info,
+                    Priority = NotificationPriority.Normal,
+                    Module = "Leave",
+                    EntityType = "EmployeeSpecialLeave",
+                    EntityId = leave.Id
+                }, cancellationToken);
+            }
+        }
+        catch
+        {
+            // Notification failure must not affect the operation.
+        }
 
         var result = await _queries.GetByIdAsync(
             id,

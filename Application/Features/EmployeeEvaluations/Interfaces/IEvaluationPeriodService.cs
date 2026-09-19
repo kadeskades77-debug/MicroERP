@@ -10,4 +10,5 @@ public interface IEvaluationPeriodService
     Task<Result<bool>> DeleteAsync(int id, CancellationToken ct = default);
     Task<Result<bool>> OpenAsync(int id,CancellationToken ct = default);
     Task<Result<bool>> CloseAsync(int id,CancellationToken ct = default);
+    Task<Result<EvaluationPeriodDto>> GetLatestClosedAsync(CancellationToken ct = default);
 }

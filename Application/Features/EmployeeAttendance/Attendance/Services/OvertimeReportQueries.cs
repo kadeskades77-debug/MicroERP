@@ -1080,7 +1080,153 @@ namespace MicroERP.Application.Features.EmployeeAttendance.Attendance.Services
                 };
 
 
-            return Result<EmployeeOvertimeReportDto>
+         return Result<EmployeeOvertimeReportDto>
+                 .Succeeded(result);
+         }
+
+        public async Task<Result<OvertimeReportUnifiedDto>>
+         GetOvertimeReportUnifiedAsync(
+         OvertimeReportFilterDto filter,
+         CancellationToken cancellationToken = default)
+        {
+            IQueryable<EmployeeOvertime> query =
+                _context.EmployeeOvertimes
+                    .AsNoTracking();
+
+            if (filter.EmployeeId.HasValue)
+            {
+                query = query.Where(x =>
+                    x.EmployeeId == filter.EmployeeId.Value);
+            }
+
+            if (filter.DepartmentId.HasValue)
+            {
+                query = query.Where(x =>
+                    x.Employee.DepartmentId ==
+                    filter.DepartmentId.Value);
+            }
+
+            if (filter.FromDate.HasValue)
+            {
+                query = query.Where(x =>
+                    x.StartDateTime >= filter.FromDate.Value);
+            }
+
+            if (filter.ToDate.HasValue)
+            {
+                var toDateExclusive =
+                    filter.ToDate.Value.Date.AddDays(1);
+                query = query.Where(x =>
+                    x.StartDateTime < toDateExclusive);
+            }
+
+            if (filter.Type.HasValue)
+            {
+                query = query.Where(x =>
+                    x.Type == filter.Type.Value);
+            }
+
+            if (filter.Status.HasValue)
+            {
+                query = query.Where(x =>
+                    x.Status == filter.Status.Value);
+            }
+
+            if (filter.Source.HasValue)
+            {
+                query = query.Where(x =>
+                    x.Source == filter.Source.Value);
+            }
+
+            if (filter.IsPaid.HasValue)
+            {
+                query = query.Where(x =>
+                    x.IsPaid == filter.IsPaid.Value);
+            }
+
+            var overtimes =
+                await query
+                    .OrderBy(x => x.StartDateTime)
+                    .ThenBy(x => x.Employee.User.FullName)
+                    .Select(x => new OvertimeReportDto
+                    {
+                        Id = x.Id,
+                        EmployeeId = x.EmployeeId,
+                        EmployeeName =
+                            x.Employee.User.FullName,
+                        Department =
+                            x.Employee.Department == null
+                            ? null
+                            : x.Employee.Department.NameEn,
+                        StartDateTime = x.StartDateTime,
+                        EndDateTime = x.EndDateTime,
+                        TotalMinutes = x.TotalMinutes,
+                        TotalHours =
+                            Math.Round(
+                                x.TotalMinutes / 60m, 2),
+                        HourlyRate = x.HourlyRate,
+                        Multiplier = x.Multiplier,
+                        Amount = x.Amount,
+                        Type = x.Type,
+                        Status = x.Status,
+                        Source = x.Source,
+                        Reason = x.Reason,
+                        IsPaid = x.IsPaid
+                    })
+                    .ToListAsync(cancellationToken);
+
+            var recordsCount = overtimes.Count;
+
+            var employeesCount =
+                overtimes
+                    .Select(x => x.EmployeeId)
+                    .Distinct()
+                    .Count();
+
+            var totalMinutes =
+                overtimes.Sum(x => x.TotalMinutes);
+
+            var totalHours =
+                Math.Round(
+                    totalMinutes / 60m,
+                    2,
+                    MidpointRounding.AwayFromZero);
+
+            var totalAmount =
+                Math.Round(
+                    overtimes.Sum(x => x.Amount),
+                    2,
+                    MidpointRounding.AwayFromZero);
+
+            var paidAmount =
+                Math.Round(
+                    overtimes
+                        .Where(x => x.IsPaid)
+                        .Sum(x => x.Amount),
+                    2,
+                    MidpointRounding.AwayFromZero);
+
+            var unpaidAmount =
+                Math.Round(
+                    overtimes
+                        .Where(x => !x.IsPaid)
+                        .Sum(x => x.Amount),
+                    2,
+                    MidpointRounding.AwayFromZero);
+
+            var result = new OvertimeReportUnifiedDto
+            {
+                RecordsCount = recordsCount,
+                EmployeesCount = employeesCount,
+                TotalMinutes = totalMinutes,
+                TotalHours = totalHours,
+                TotalAmount = totalAmount,
+                PaidAmount = paidAmount,
+                UnpaidAmount = unpaidAmount,
+                Overtimes = overtimes
+            };
+
+            return Result<OvertimeReportUnifiedDto>
                 .Succeeded(result);
         }
     }

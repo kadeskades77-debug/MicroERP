@@ -8,6 +8,8 @@ public class Result<T>
 
     public T? Data { get; set; }
 
+    public bool RequiresConfirmation { get; set; }
+
     public static Result<T> Succeeded(
         T data,
         string message = "")
@@ -17,6 +19,19 @@ public class Result<T>
             Success = true,
             Message = message,
             Data = data
+        };
+    }
+
+    public static Result<T> ConfirmationRequired(
+        T data,
+        string message)
+    {
+        return new Result<T>
+        {
+            Success = true,
+            Message = message,
+            Data = data,
+            RequiresConfirmation = true
         };
     }
 

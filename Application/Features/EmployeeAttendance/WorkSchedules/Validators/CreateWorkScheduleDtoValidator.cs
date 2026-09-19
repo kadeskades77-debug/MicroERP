@@ -42,7 +42,19 @@ public class CreateWorkScheduleDtoValidator
                 return false;
             })
             .WithMessage(
-                "Second shift times must be valid.");
+                "Second shift start and end must both be provided.");
+
+        RuleFor(x => x.SecondShiftStart)
+            .Must((dto, start) =>
+            {
+                if (!start.HasValue ||
+                    !dto.SecondShiftEnd.HasValue)
+                    return true;
+
+                return start.Value >= dto.FirstShiftEnd;
+            })
+            .WithMessage(
+                "Second shift must start at or after first shift end.");
 
 
 

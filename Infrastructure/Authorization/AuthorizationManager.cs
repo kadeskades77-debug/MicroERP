@@ -1,5 +1,7 @@
-﻿using MicroERP.Application.Authorization.Interfaces;
+﻿using MicroERP.Application.Authorization.DTOs;
+using MicroERP.Application.Authorization.Interfaces;
 using MicroERP.Application.Common.Interfaces;
+using MicroERP.Application.Common.Models;
 using MicroERP.Domin.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -67,7 +69,37 @@ namespace MicroERP.Infrastructure.Authorization
 
             return permissions;
         }
-        
+
+
+        // ================= EFFECTIVE PERMISSIONS DETAILS =================
+
+        public async Task<Result<List<EffectivePermissionDto>>> GetEffectivePermissionsDetailsAsync(
+            string userId,
+            CancellationToken cancellationToken = default)
+        {
+            var permissionKeys =
+                await GetPermissionsByUserAsync(userId);
+
+            if (permissionKeys.Count == 0)
+                return Result<List<EffectivePermissionDto>>
+                    .Succeeded([]);
+
+            var effectivePermissions = await _context.Permissions
+                .AsNoTracking()
+                .Where(x => permissionKeys.Contains(x.Key))
+                .Select(x => new EffectivePermissionDto
+                {
+                    Key = x.Key,
+                    Name = x.Name,
+                    Description = x.Description
+                })
+                .ToListAsync(cancellationToken);
+
+            return Result<List<EffectivePermissionDto>>
+                .Succeeded(effectivePermissions);
+        }
+
+
         // ================= CACHE INVALIDATION =================
         public Task ClearUserPermissionsCacheAsync(string userId)
         {

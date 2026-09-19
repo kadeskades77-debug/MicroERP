@@ -202,6 +202,21 @@ public class AttendanceOvertimeService
 
 
         // =========================================================
+        // Minimum Normal Overtime (eligibility threshold)
+        //
+        // If the overtime duration is below the configured
+        // minimum, no overtime is created for this day.
+        // =========================================================
+
+        if (overtimePolicy.MinimumNormalOvertimeMinutes > 0 &&
+            totalOvertimeMinutes <
+                overtimePolicy.MinimumNormalOvertimeMinutes)
+        {
+            return;
+        }
+
+
+        // =========================================================
         // Payroll Policy
         // =========================================================
 
@@ -348,7 +363,13 @@ public class AttendanceOvertimeService
                                 overtimeStart &&
 
                             x.EndDateTime ==
-                                checkOutTime,
+                                checkOutTime &&
+
+                            x.Status !=
+                                OvertimeStatus.Cancelled &&
+
+                            x.Status !=
+                                OvertimeStatus.Rejected,
                         cancellationToken);
 
             if (alreadyExists)
@@ -526,7 +547,9 @@ public class AttendanceOvertimeService
                     x =>
                         x.EmployeeId == attendance.EmployeeId &&
                         x.StartDateTime >= startDateTime &&
-                        x.StartDateTime < endDateTime,
+                        x.StartDateTime < endDateTime &&
+                        x.Status != OvertimeStatus.Cancelled &&
+                        x.Status != OvertimeStatus.Rejected,
                     cancellationToken);
 
         if (alreadyExists)

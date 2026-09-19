@@ -2,6 +2,8 @@ using MicroERP.Application.Common.DTOs;
 using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.Audit.Interfaces;
+using MicroERP.Application.Features.Notifications.DTOs;
+using MicroERP.Application.Features.Notifications.Interfaces;
 using MicroERP.Application.Features.Positions.DTOs;
 using MicroERP.Application.Features.Positions.Interfaces;
 using MicroERP.Domain.Audit;
@@ -16,15 +18,18 @@ public class PositionService : IPositionService
     private readonly IApplicationDbContext _context;
     private readonly IPositionQueries _positionQueries;
     private readonly IAuditService _auditService;
+    private readonly INotificationService _notificationService;
 
     public PositionService(
         IApplicationDbContext context,
         IPositionQueries positionQueries,
-        IAuditService auditService)
+        IAuditService auditService,
+        INotificationService notificationService)
     {
         _context = context;
         _positionQueries = positionQueries;
         _auditService = auditService;
+        _notificationService = notificationService;
     }
 
     public async Task<Result<PositionDto>> CreateAsync(
@@ -108,27 +113,89 @@ public class PositionService : IPositionService
         }
     }
 
-    public async Task<Result<List<PositionListDto>>> GetAllAsync(
+    public async Task<Result<PagedResult<PositionListDto>>> GetAllAsync(
+        string? search,
+        int pageNumber,
+        int pageSize,
         CancellationToken cancellationToken = default)
     {
         try
         {
-            var positions = await _positionQueries.GetAllAsync(cancellationToken);
+            var paged =
+                await _positionQueries.GetPagedAsync(
+                    search,
+                    pageNumber,
+                    pageSize,
+                    cancellationToken);
 
-            var result = positions.Select(x => new PositionListDto
-            {
-                Id = x.Id,
-                Code = x.Code,
-                NameAr = x.NameAr,
-                NameEn = x.NameEn,
-                IsActive = x.IsActive
-            }).ToList();
+            var items =
+                paged.Items
+                    .Select(x => new PositionListDto
+                    {
+                        Id = x.Id,
+                        Code = x.Code,
+                        NameAr = x.NameAr,
+                        NameEn = x.NameEn,
+                        AssignmentType = x.AssignmentType,
+                        IsActive = x.IsActive
+                    })
+                    .ToList();
 
-            return Result<List<PositionListDto>>.Succeeded(result);
+            return Result<PagedResult<PositionListDto>>
+                .Succeeded(
+                    new PagedResult<PositionListDto>(
+                        items,
+                        paged.TotalCount,
+                        paged.PageNumber,
+                        paged.PageSize));
         }
         catch (Exception)
         {
-            return Result<List<PositionListDto>>.Failure("An unexpected error occurred.");
+            return Result<PagedResult<PositionListDto>>
+                .Failure("An unexpected error occurred.");
+        }
+    }
+
+    public async Task<Result<PagedResult<PositionListDto>>> GetDeletedAsync(
+        string? search,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var paged =
+                await _positionQueries.GetDeletedPagedAsync(
+                    search,
+                    pageNumber,
+                    pageSize,
+                    cancellationToken);
+
+            var items =
+                paged.Items
+                    .Select(x => new PositionListDto
+                    {
+                        Id = x.Id,
+                        Code = x.Code,
+                        NameAr = x.NameAr,
+                        NameEn = x.NameEn,
+                        AssignmentType = x.AssignmentType,
+                        IsActive = x.IsActive
+                    })
+                    .ToList();
+
+            return Result<PagedResult<PositionListDto>>
+                .Succeeded(
+                    new PagedResult<PositionListDto>(
+                        items,
+                        paged.TotalCount,
+                        paged.PageNumber,
+                        paged.PageSize));
+        }
+        catch (Exception)
+        {
+            return Result<PagedResult<PositionListDto>>
+                .Failure("An unexpected error occurred.");
         }
     }
 
@@ -191,10 +258,80 @@ public class PositionService : IPositionService
                         : dto.Description.Trim();
             }
 
-            if (dto.AssignmentType.HasValue)
+            if (dto.AssignmentType.HasValue &&
+                dto.AssignmentType.Value !=
+                    position.AssignmentType)
             {
-                position.AssignmentType =
-                    dto.AssignmentType.Value;
+                var newType = dto.AssignmentType.Value;
+
+                if (newType ==
+                    PositionAssignmentType.SinglePerDepartment)
+                {
+                    var employeeCount =
+                        await _context.Employees
+                            .CountAsync(
+                                x =>
+                                    x.PositionId == id,
+                                cancellationToken);
+
+                    if (employeeCount > 1)
+                    {
+                        var departments =
+                            await _context.Employees
+                                .Where(
+                                    x => x.PositionId == id)
+                                .GroupBy(
+                                    x => x.DepartmentId)
+                                .Select(
+                                    g => new
+                                    {
+                                        DeptId = g.Key,
+                                        Count = g.Count()
+                                    })
+                                .ToListAsync(
+                                    cancellationToken);
+
+                        var conflict =
+                            departments.FirstOrDefault(
+                                d => d.Count > 1);
+
+                        if (conflict is not null)
+                        {
+                            return Result.Failure(
+                                "Cannot change to " +
+                                "SinglePerDepartment. " +
+                                "Department " +
+                                conflict.DeptId +
+                                " has " +
+                                conflict.Count +
+                                " employees with " +
+                                "this position.");
+                        }
+                    }
+                }
+                else if (newType ==
+                    PositionAssignmentType
+                        .SingleCompanyWide)
+                {
+                    var employeeCount =
+                        await _context.Employees
+                            .CountAsync(
+                                x =>
+                                    x.PositionId == id,
+                                cancellationToken);
+
+                    if (employeeCount > 1)
+                    {
+                        return Result.Failure(
+                            "Cannot change to " +
+                            "SingleCompanyWide. " +
+                            "This position is assigned " +
+                            "to " + employeeCount +
+                            " employees.");
+                    }
+                }
+
+                position.AssignmentType = newType;
             }
 
             await _context.SaveChangesAsync(
@@ -433,6 +570,51 @@ public class PositionService : IPositionService
                 },
                 cancellationToken);
 
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(
+                    employee.UserId))
+                {
+                    var previousLabel =
+                        oldPositionId.HasValue
+                            ? $" (previously " +
+                              $"{position.NameEn})"
+                            : string.Empty;
+
+                    await _notificationService
+                        .CreateAsync(
+                            new CreateNotificationDto
+                            {
+                                RecipientUserId =
+                                    employee.UserId,
+                                Title =
+                                    "Position Assigned",
+                                Message =
+                                    $"You have been assigned " +
+                                    $"the position " +
+                                    $"'{position.NameEn}'" +
+                                    $"{previousLabel}.",
+                                Type =
+                                    NotificationType.Info,
+                                Priority =
+                                    NotificationPriority
+                                        .Normal,
+                                Module =
+                                    "Employee",
+                                EntityType =
+                                    "Position",
+                                EntityId =
+                                    positionId
+                            },
+                            cancellationToken);
+                }
+            }
+            catch
+            {
+                // Notification failure must not
+                // affect the business operation.
+            }
+
             return Result.Succeeded(
                 "Employee assigned to position successfully.");
         }
@@ -492,6 +674,44 @@ public class PositionService : IPositionService
                 },
                 cancellationToken);
 
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(
+                    employee.UserId))
+                {
+                    await _notificationService
+                        .CreateAsync(
+                            new CreateNotificationDto
+                            {
+                                RecipientUserId =
+                                    employee.UserId,
+                                Title =
+                                    "Position Removed",
+                                Message =
+                                    $"You have been removed " +
+                                    $"from the position " +
+                                    $"'{position.NameEn}'.",
+                                Type =
+                                    NotificationType.Info,
+                                Priority =
+                                    NotificationPriority
+                                        .Normal,
+                                Module =
+                                    "Employee",
+                                EntityType =
+                                    "Position",
+                                EntityId =
+                                    positionId
+                            },
+                            cancellationToken);
+                }
+            }
+            catch
+            {
+                // Notification failure must not
+                // affect the business operation.
+            }
+
             return Result.Succeeded(
                 "Employee removed from position successfully.");
         }
@@ -529,7 +749,8 @@ public class PositionService : IPositionService
                         EmployeeName =
                             $"{x.User.FullName}".Trim(),
                         PositionId = x.PositionId!.Value,
-                        PositionName = x.Position!.NameEn
+                        PositionName = x.Position!.NameEn,
+                        DepartmentName = x.Department.NameEn
                     })
                     .ToList();
 
@@ -554,7 +775,9 @@ public class PositionService : IPositionService
                 .Select(x => new LookupDto
                 {
                     Value = x.Id.ToString(),
-                    Text = x.NameEn
+                    Text = x.NameEn,
+                    NameAr = x.NameAr,
+                    NameEn = x.NameEn
                 })
                 .ToListAsync(cancellationToken);
 

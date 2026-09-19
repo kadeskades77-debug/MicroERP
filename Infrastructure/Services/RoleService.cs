@@ -41,7 +41,10 @@ public class RoleService : IRoleService
                 Name = x.Name!,
                 Description = x.Description,
                 IsSystem = x.IsSystem,
-                PermissionGroupKeys = new List<string>()
+                PermissionGroupKeys =
+                    x.RolePermissionGroups
+                        .Select(rg => rg.PermissionGroup.Key)
+                        .ToList()
             })
             .ToListAsync(cancellationToken);
 

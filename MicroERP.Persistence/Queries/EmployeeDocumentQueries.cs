@@ -107,4 +107,66 @@ public class EmployeeDocumentQueries : IEmployeeDocumentQueries
 
         return Result<EmployeeDocumentDto>.Succeeded(document);
     }
+
+
+    public async Task<Result<EmployeeDocumentDashboardDto>> GetDashboardAsync(
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var today = DateTime.Today;
+            var thirtyDaysFromNow = today.AddDays(30);
+
+            var documents = await _context.EmployeeDocuments
+                .AsNoTracking()
+                .Where(x => x.IsActive && !x.IsDeleted)
+                .Select(x => new
+                {
+                    x.Id,
+                    x.EmployeeId,
+                    x.Name,
+                    x.ExpiryDate,
+                    EmployeeName = x.Employee.User.FullName
+                })
+                .ToListAsync(cancellationToken);
+
+            var totalDocuments = documents.Count;
+            var expiredDocuments = documents.Count(x => x.ExpiryDate.HasValue && x.ExpiryDate.Value < today);
+            var expiringSoonDocuments = documents.Count(x =>
+                x.ExpiryDate.HasValue && x.ExpiryDate.Value >= today && x.ExpiryDate.Value <= thirtyDaysFromNow);
+            var validDocuments = documents.Count(x => x.ExpiryDate.HasValue && x.ExpiryDate.Value > thirtyDaysFromNow);
+            var noExpiryDocuments = documents.Count(x => !x.ExpiryDate.HasValue);
+
+            var attentionList = documents
+                .Where(x => x.ExpiryDate.HasValue && x.ExpiryDate.Value <= thirtyDaysFromNow)
+                .OrderBy(x => x.ExpiryDate)
+                .Select(x => new EmployeeDocumentAttentionItem
+                {
+                    Id = x.Id,
+                    EmployeeId = x.EmployeeId,
+                    EmployeeName = x.EmployeeName,
+                    DocumentName = x.Name,
+                    ExpiryDate = x.ExpiryDate,
+                    ExpirationStatus = x.ExpiryDate.Value < today ? "Expired" : "Expiring Soon"
+                })
+                .ToList();
+
+            var dashboard = new EmployeeDocumentDashboardDto
+            {
+                TotalDocuments = totalDocuments,
+                ExpiredDocuments = expiredDocuments,
+                ExpiringSoonDocuments = expiringSoonDocuments,
+                ValidDocuments = validDocuments,
+                NoExpiryDocuments = noExpiryDocuments,
+                AttentionList = attentionList
+            };
+
+            return Result<EmployeeDocumentDashboardDto>.Succeeded(dashboard);
+        }
+        catch
+        {
+            return Result<EmployeeDocumentDashboardDto>.Failure(
+                "An unexpected error occurred.");
+        }
+    }
 }

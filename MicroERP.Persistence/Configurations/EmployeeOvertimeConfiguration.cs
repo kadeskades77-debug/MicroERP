@@ -64,5 +64,15 @@ public class EmployeeOvertimeConfiguration
             x.Status,
             x.IsPaid
         });
+
+        builder.HasIndex(x => new
+        {
+            x.EmployeeId,
+            x.StartDateTime,
+            x.EndDateTime,
+            x.Source
+        })
+        .IsUnique()
+        .HasFilter("[Status] IN (1, 2)");
     }
 }

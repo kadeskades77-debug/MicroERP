@@ -1,3 +1,4 @@
+using MicroERP.Application.Common.Models;
 using MicroERP.Domin.Entities.Employees;
 
 namespace MicroERP.Application.Features.Positions.Interfaces;
@@ -8,6 +9,18 @@ public interface IPositionQueries
         CancellationToken cancellationToken = default);
 
     Task<List<Position>> GetAllAsync(
+        CancellationToken cancellationToken = default);
+
+    Task<PagedResult<Position>> GetPagedAsync(
+        string? search,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default);
+
+    Task<PagedResult<Position>> GetDeletedPagedAsync(
+        string? search,
+        int pageNumber,
+        int pageSize,
         CancellationToken cancellationToken = default);
 
     Task<bool> CodeExistsAsync(

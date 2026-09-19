@@ -11,6 +11,8 @@ public static class EmployeeMappings
         {
             Id = employee.Id,
 
+            UserId = employee.UserId,
+
             FullName = employee.User.FullName,
             UserName = employee.User.UserName!,
             Email = employee.User.Email,
@@ -25,6 +27,9 @@ public static class EmployeeMappings
             PositionCode = employee.Position?.Code,
             PositionName = employee.Position?.NameEn,
 
+            WorkScheduleId = employee.WorkScheduleId,
+            WorkScheduleName = employee.WorkSchedule?.Name,
+
             Status = employee.Status
         };
     }
@@ -37,6 +42,8 @@ public static class EmployeeMappings
         {
             Id = employee.Id,
 
+            UserId = employee.UserId,
+
             FullName = employee.User.FullName,
             UserName = employee.User.UserName!,
             Email = employee.User.Email,
@@ -45,12 +52,14 @@ public static class EmployeeMappings
             Salary = employee.Salary,
 
             DepartmentCode = employee.Department.Code,
-            DepartmentName = employee.Department.NameAr,
+            DepartmentName = employee.Department.NameEn,
 
             PositionId = employee.PositionId,
             PositionCode = employee.Position?.Code,
-            PositionName = employee.Position?.NameAr,
+            PositionName = employee.Position?.NameEn,
 
+            WorkScheduleId = employee.WorkScheduleId,
+            WorkScheduleName = employee.WorkSchedule?.Name,
 
             Status = employee.Status
         };

@@ -736,6 +736,28 @@ public class EvaluationPeriodService : IEvaluationPeriodService
         return Result<bool>.Succeeded(true);
     }
 
+    public async Task<Result<EvaluationPeriodDto>> GetLatestClosedAsync(
+        CancellationToken ct = default)
+    {
+        var period =
+            await _context.EvaluationPeriods
+                .AsNoTracking()
+                .Where(x => x.Status == EvaluationPeriodStatus.Closed)
+                .OrderByDescending(x => x.StartDate)
+                .FirstOrDefaultAsync(ct);
+
+        if (period == null)
+        {
+            return Result<EvaluationPeriodDto>.Failure(
+                "No closed evaluation period found.");
+        }
+
+        var result =
+            _mapper.Map<EvaluationPeriodDto>(period);
+
+        return Result<EvaluationPeriodDto>.Succeeded(result);
+    }
+
     private static bool IsValidYear(int year)
     {
         return year >= 1 && year <= 9999;

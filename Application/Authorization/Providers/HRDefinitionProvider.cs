@@ -57,6 +57,12 @@ public class HRDefinitionProvider
             isSystem: true),
 
         new(
+            key: "LeavePolicy",
+            name: "Leave Policies",
+            description: "Leave Policy Management",
+            isSystem: true),
+
+        new(
             key: "EmployeeSpecialLeave",
             name: "Employee Special Leaves",
             description: "Employee Special Leave Management",
@@ -314,6 +320,53 @@ public class HRDefinitionProvider
             "View Employee Leave Balance",
             "Allows viewing employee leave balances.");
 
+        yield return new(
+            "EmployeeLeaveBalance",
+            HRPermissions.EmployeeLeaveBalance.Create,
+            "Create Employee Leave Balance",
+            "Allows creating employee leave balances.");
+
+        yield return new(
+            "EmployeeLeaveBalance",
+            HRPermissions.EmployeeLeaveBalance.Update,
+            "Update Employee Leave Balance",
+            "Allows updating employee leave balances.");
+
+        yield return new(
+            "EmployeeLeaveBalance",
+            HRPermissions.EmployeeLeaveBalance.Delete,
+            "Delete Employee Leave Balance",
+            "Allows deleting employee leave balances.");
+
+
+        // =========================================================
+        // Leave Policy
+        // =========================================================
+
+        yield return new(
+            "LeavePolicy",
+            HRPermissions.LeavePolicy.View,
+            "View Leave Policies",
+            "Allows viewing leave policies.");
+
+        yield return new(
+            "LeavePolicy",
+            HRPermissions.LeavePolicy.Create,
+            "Create Leave Policy",
+            "Allows creating leave policies.");
+
+        yield return new(
+            "LeavePolicy",
+            HRPermissions.LeavePolicy.Update,
+            "Update Leave Policy",
+            "Allows updating leave policies.");
+
+        yield return new(
+            "LeavePolicy",
+            HRPermissions.LeavePolicy.Delete,
+            "Delete Leave Policy",
+            "Allows deleting leave policies.");
+
 
         // =========================================================
         // Employee Special Leave
@@ -376,6 +429,12 @@ public class HRDefinitionProvider
             HRPermissions.Attendance.Update,
             "Update Attendance",
             "Allows updating attendance records.");
+
+        yield return new(
+            "Attendance",
+            HRPermissions.Attendance.Delete,
+            "Delete Attendance",
+            "Allows deleting attendance records.");
 
         yield return new(
             "Attendance",

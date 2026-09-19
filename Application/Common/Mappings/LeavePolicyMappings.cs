@@ -18,7 +18,13 @@ public static class LeavePolicyMappings
 
             DaysPerMonth = policy.DaysPerMonth,
 
-            MaximumDaysPerYear = policy.MaximumDaysPerYear
+            MaximumDaysPerYear = policy.MaximumDaysPerYear,
+
+            AllowNegativeBalance = policy.AllowNegativeBalance,
+
+            MaxNegativeDays = policy.MaxNegativeDays,
+
+            RequiresBalance = policy.RequiresBalance
         };
     }
 }

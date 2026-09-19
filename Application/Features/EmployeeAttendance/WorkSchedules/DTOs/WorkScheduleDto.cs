@@ -31,4 +31,7 @@ public class WorkScheduleDto
 
 
     public bool IsDefault { get; set; }
+
+
+    public int EmployeeCount { get; set; }
 }

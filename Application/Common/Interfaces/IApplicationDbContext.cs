@@ -6,6 +6,7 @@ using MicroERP.Domin.Entities.EmployeeLeaves;
 using MicroERP.Domin.Entities.Employees;
 using MicroERP.Domin.Entities.Payrolls;
 using MicroERP.Domin.Entities.Policies;
+using MicroERP.Domin.Entities.Notifications;
 using MicroERP.Domin.Entities.Ticketing;
 using MicroERP.Domin.Identity;
 using Microsoft.AspNetCore.Identity;
@@ -68,7 +69,9 @@ namespace MicroERP.Application.Common.Interfaces
         DbSet<TicketComment> TicketComments { get; }
         DbSet<TicketAssignment> TicketAssignments { get; }
         DbSet<TicketAttachment> TicketAttachments { get; }
-        DbSet<TicketHistory> TicketHistories { get; }
+         DbSet<TicketHistory> TicketHistories { get; }
+        DbSet<Notification> Notifications { get; }
+        DbSet<WorkforceHistory> WorkforceHistories { get; }
         DatabaseFacade Database { get; }
         Task<int> SaveChangesAsync(
             CancellationToken cancellationToken = default);

@@ -11,13 +11,13 @@ public interface IAttendanceReportQueries
 
     Task<Result<List<LateAttendanceReportDto>>>
     GetLateReportAsync(
-        LateAttendanceFilterDto filter,
-        CancellationToken cancellationToken = default);
+    LateAttendanceFilterDto filter,
+    CancellationToken cancellationToken = default);
 
     Task<Result<List<AbsentAttendanceReportDto>>>
     GetAbsentReportAsync(
-        AbsentAttendanceFilterDto filter,
-        CancellationToken cancellationToken = default);
+    AbsentAttendanceFilterDto filter,
+    CancellationToken cancellationToken = default);
 
     Task<Result<List<TopLateEmployeeDto>>> GetTopLateEmployeesAsync(
      DateOnly? from = null,
@@ -30,4 +30,19 @@ public interface IAttendanceReportQueries
     DateOnly? to = null,
     int top = 10,
     CancellationToken cancellationToken = default);
+
+    Task<Result<PagedResult<AttendanceReportDto>>> GetAttendanceReportPagedAsync(
+        AttendanceReportFilterDto filter,
+        PagedRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<PagedResult<LateAttendanceReportDto>>> GetLateReportPagedAsync(
+        LateAttendanceFilterDto filter,
+        PagedRequest request,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<PagedResult<AbsentAttendanceReportDto>>> GetAbsentReportPagedAsync(
+        AbsentAttendanceFilterDto filter,
+        PagedRequest request,
+        CancellationToken cancellationToken = default);
 }

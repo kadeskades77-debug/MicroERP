@@ -44,10 +44,12 @@ public class PermissionGroupService : IPermissionGroupService
     //================ GET ALL =================
 
     public async Task<Result<List<PermissionGroupDto>>> GetAllAsync(
+    string? search = null,
     CancellationToken cancellationToken = default)
     {
         var groups =
             await _permissionGroupQueries.GetAllAsync(
+                search,
                 cancellationToken);
 
         return Result<List<PermissionGroupDto>>

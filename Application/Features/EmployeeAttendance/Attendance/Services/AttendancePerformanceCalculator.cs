@@ -339,8 +339,9 @@ public class AttendancePerformanceCalculator
             policy.LateMinutesPerPenaltyPoint > 0)
         {
             var penalty =
-                (decimal)lateMinutes /
-                policy.LateMinutesPerPenaltyPoint;
+                (decimal)Math.Ceiling(
+                    (double)lateMinutes /
+                    policy.LateMinutesPerPenaltyPoint);
 
             ApplyPenalty(
                 ref score,
@@ -385,8 +386,9 @@ public class AttendancePerformanceCalculator
             policy.LostMinutesPerPenaltyPoint > 0)
         {
             var penalty =
-                (decimal)lostMinutes /
-                policy.LostMinutesPerPenaltyPoint;
+                (decimal)Math.Ceiling(
+                    (double)lostMinutes /
+                    policy.LostMinutesPerPenaltyPoint);
 
 
             ApplyPenalty(

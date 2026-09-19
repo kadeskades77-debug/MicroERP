@@ -8,6 +8,7 @@ using MicroERP.Domin.Entities.EmployeeLeaves;
 using MicroERP.Domin.Entities.Employees;
 using MicroERP.Domin.Entities.Payrolls;
 using MicroERP.Domin.Entities.Policies;
+using MicroERP.Domin.Entities.Notifications;
 using MicroERP.Domin.Entities.Ticketing;
 using MicroERP.Domin.Identity;
 using MicroERP.Persistence.Seed;
@@ -191,4 +192,8 @@ public class ApplicationDbContext
     public DbSet<TicketAttachment> TicketAttachments { get; set; } = null!;
 
     public DbSet<TicketHistory> TicketHistories { get; set; } = null!;
+
+    public DbSet<Notification> Notifications { get; set; } = null!;
+
+    public DbSet<WorkforceHistory> WorkforceHistories { get; set; } = null!;
 }

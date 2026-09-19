@@ -18,5 +18,9 @@ namespace MicroERP.Application.Features.Authorization.Auth.Interfaces
         Task<Result> ChangeEmailAsync(ChangeEmailDto dto);
         Task<Result> LockUserAsync(string userId);
         Task<Result> UnlockUserAsync(string userId);
+        Task<Result<PagedResult<UserListDto>>> GetUsersAsync(string? search, bool? isActive, int pageNumber, int pageSize, CancellationToken cancellationToken = default);
+        Task<Result<UserDetailDto>> GetUserByIdAsync(string userId, CancellationToken cancellationToken = default);
+        Task<Result<CreateUserResultDto>> CreateUserAsync(CreateUserDto dto, CancellationToken cancellationToken = default);
+        Task<Result> UpdateUserAsync(string userId, UpdateUserDto dto, CancellationToken cancellationToken = default);
     }
 }

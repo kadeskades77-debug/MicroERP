@@ -57,6 +57,13 @@ public class AuditService : IAuditService
         }
 
 
+        if (!string.IsNullOrWhiteSpace(dto.EntityId))
+        {
+            query = query.Where(x =>
+                x.EntityId == dto.EntityId);
+        }
+
+
         if (dto.FromDate.HasValue)
         {
             query = query.Where(x =>
@@ -134,6 +141,119 @@ public class AuditService : IAuditService
 
         return Result<AuditLogDetailsDto>
             .Succeeded(audit);
+    }
+
+
+    //================ GET BY EMPLOYEE ID =================
+
+    public async Task<Result<PagedResult<AuditLogDto>>> GetByEmployeeIdAsync(
+        int employeeId,
+        int pageNumber = 1,
+        int pageSize = 20)
+    {
+        var employee = await _context.Employees
+            .AsNoTracking()
+            .Where(x => x.Id == employeeId)
+            .Select(x => new { x.Id, x.UserId })
+            .FirstOrDefaultAsync();
+
+        if (employee is null)
+            return Result<PagedResult<AuditLogDto>>
+                .Failure("Employee not found.");
+
+        var employeeIdStr = employeeId.ToString();
+
+        var query = _context.AuditLogs
+            .AsNoTracking()
+            .Where(x =>
+                (x.EntityName == "Employee" && x.EntityId == employeeIdStr) ||
+                (x.EntityName == "EmployeeDocument" &&
+                    _context.EmployeeDocuments.Any(d =>
+                        d.Id.ToString() == x.EntityId &&
+                        d.EmployeeId == employeeId)) ||
+                (x.EntityName == "EmployeeSalaryComponent" &&
+                    _context.EmployeeSalaryComponents.Any(c =>
+                        c.Id.ToString() == x.EntityId &&
+                        c.EmployeeId == employeeId)) ||
+                (x.EntityName == "EmployeeOvertime" &&
+                    _context.EmployeeOvertimes.Any(o =>
+                        o.Id.ToString() == x.EntityId &&
+                        o.EmployeeId == employeeId)) ||
+                (x.EntityName == "EmployeeLeave" &&
+                    _context.EmployeeLeaves.Any(l =>
+                        l.Id.ToString() == x.EntityId &&
+                        l.EmployeeId == employeeId)) ||
+                (x.EntityName == "LeaveAttachment" &&
+                    _context.LeaveAttachments.Any(a =>
+                        a.Id.ToString() == x.EntityId &&
+                        a.EmployeeLeave != null &&
+                        a.EmployeeLeave.EmployeeId == employeeId)) ||
+                (x.EntityName == "EmployeeEvaluation" &&
+                    _context.EmployeeEvaluations.Any(e =>
+                        e.Id.ToString() == x.EntityId &&
+                        e.EmployeeId == employeeId)) ||
+                (x.EntityName == "EmployeeLoan" &&
+                    _context.EmployeeLoans.Any(n =>
+                        n.Id.ToString() == x.EntityId &&
+                        n.EmployeeId == employeeId)) ||
+                (x.EntityName == "ApplicationUser" &&
+                    x.UserId == employee.UserId &&
+                    (x.Action == "ResetPassword" ||
+                     x.Action == "Activate" ||
+                     x.Action == "Deactivate" ||
+                     x.Action == "ChangeEmail" ||
+                     x.Action == "Lock" ||
+                     x.Action == "Unlock")));
+
+        var totalCount = await query.CountAsync();
+
+        var data = await query
+            .OrderByDescending(x => x.CreatedOn)
+            .Skip((pageNumber - 1) * pageSize)
+            .Take(pageSize)
+            .Select(x => new AuditLogDto
+            {
+                Id = x.Id,
+                UserId = x.UserId,
+                UserName = x.UserName,
+                Action = x.Action,
+                EntityName = x.EntityName,
+                EntityId = x.EntityId,
+                CreatedOn = x.CreatedOn
+            })
+            .ToListAsync();
+
+        return Result<PagedResult<AuditLogDto>>
+            .Succeeded(new PagedResult<AuditLogDto>
+            {
+                Items = data,
+                TotalCount = totalCount,
+                PageNumber = pageNumber,
+                PageSize = pageSize
+            });
+    }
+
+
+    //================ GET BY USER ID =================
+
+    public async Task<Result<PagedResult<AuditLogDto>>> GetByUserIdAsync(
+        string userId,
+        int pageNumber = 1,
+        int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        var employee = await _context.Employees
+            .AsNoTracking()
+            .Where(x => x.UserId == userId)
+            .Select(x => new { x.Id })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (employee is null)
+            return Result<PagedResult<AuditLogDto>>
+                .Failure("No employee profile linked to this user.");
+
+        return await GetByEmployeeIdAsync(
+            employee.Id, pageNumber, pageSize);
     }
 
 

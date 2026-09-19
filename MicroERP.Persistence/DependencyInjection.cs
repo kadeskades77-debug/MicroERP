@@ -10,6 +10,8 @@ using MicroERP.Application.Features.Employees.Interfaces;
 using MicroERP.Application.Features.Leaves.EmployeeLeaveBalances.Interfaces;
 using MicroERP.Application.Features.Leaves.EmployeeLeaves.Interfaces;
 using MicroERP.Application.Features.Leaves.EmployeeSpecialLeaves.Interfaces;
+using MicroERP.Application.Features.Notifications.Interfaces;
+using MicroERP.Application.Features.Notifications.Queries;
 using MicroERP.Application.Features.Payrolls.Adjustments.Interfaces;
 using MicroERP.Application.Features.Payrolls.Interfaces;
 using MicroERP.Application.Features.Payrolls.SalaryComponents.Interfaces;
@@ -58,6 +60,7 @@ public static class DependencyInjection
         services.AddScoped<ILeaveBalanceReportQueries, LeaveBalanceReportQueries>();
         services.AddScoped<IEmployeeSpecialLeaveReportQueries, EmployeeSpecialLeaveReportQueries>();
         services.AddScoped<IAttendancePerformanceQueries,AttendancePerformanceQueries>();
+        services.AddScoped<INotificationQueries, NotificationQueries>();
         // AutoMapper
         services.AddAutoMapper(
           Assembly.GetExecutingAssembly());

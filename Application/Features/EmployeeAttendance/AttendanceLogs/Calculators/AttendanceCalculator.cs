@@ -24,6 +24,7 @@ public class AttendanceCalculator : IAttendanceCalculator
 
     public async Task CalculateAsync(
         AttendanceRecord attendance,
+        List<string>? errors = null,
         CancellationToken cancellationToken = default)
     {
 
@@ -71,6 +72,9 @@ public class AttendanceCalculator : IAttendanceCalculator
         if (employee == null ||
             employee.WorkSchedule == null)
         {
+            attendance.Status =
+                AttendanceStatus.Absent;
+
             return;
         }
 
@@ -193,11 +197,60 @@ public class AttendanceCalculator : IAttendanceCalculator
                 attendance.WorkedMinutes,
                 0);
 
-        await _overtimeService.CreateAsync(
-         attendance,
-         firstShiftResult,
-         secondShiftResult,
-         cancellationToken);
+        try
+        {
+            await _overtimeService.CreateAsync(
+             attendance,
+             firstShiftResult,
+             secondShiftResult,
+             cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            errors?.Add(
+                $"Auto overtime creation failed for employee " +
+                $"{attendance.EmployeeId} on " +
+                $"{attendance.Date}: {ex.Message}");
+        }
+
+        // =========================================================
+        // Reversed timestamps: check-out before check-in
+        //
+        // When both shifts have CheckIn and CheckOut but the
+        // last CheckOut is not after the last CheckIn, the data
+        // is invalid. Treat as Absent.
+        // =========================================================
+
+        if (attendance.WorkedMinutes <= 0 &&
+            transactions.Any())
+        {
+            var lastIn =
+                transactions
+                    .Where(x =>
+                        x.Type ==
+                        AttendanceTransactionType.CheckIn)
+                    .MaxBy(x =>
+                        x.TransactionTime);
+
+            var lastOut =
+                transactions
+                    .Where(x =>
+                        x.Type ==
+                        AttendanceTransactionType.CheckOut)
+                    .MaxBy(x =>
+                        x.TransactionTime);
+
+            if (lastIn != null &&
+                lastOut != null &&
+                lastOut.TransactionTime <=
+                lastIn.TransactionTime)
+            {
+                attendance.Status =
+                    AttendanceStatus.Absent;
+
+                return;
+            }
+        }
 
         // التحقق من العطلة الرسمية
         if (isHoliday)
@@ -211,8 +264,20 @@ public class AttendanceCalculator : IAttendanceCalculator
         else if (attendance.Date.DayOfWeek == DayOfWeek.Friday)
         {
             SetSpecialStatus(attendance, AttendanceStatus.Weekend);
-            await _overtimeService.CreateHolidayWeekendOvertimeAsync(attendance);
 
+            try
+            {
+                await _overtimeService
+                    .CreateHolidayWeekendOvertimeAsync(
+                        attendance);
+            }
+            catch (Exception ex)
+            {
+                errors?.Add(
+                    $"Weekend overtime creation failed for " +
+                    $"employee {attendance.EmployeeId} on " +
+                    $"{attendance.Date}: {ex.Message}");
+            }
         }
 
 
@@ -231,26 +296,35 @@ public class AttendanceCalculator : IAttendanceCalculator
         {
             
             SetSpecialStatus(attendance, AttendanceStatus.OnLeave);
-            await _overtimeService.CreateHolidayWeekendOvertimeAsync(attendance);
 
+            try
+            {
+                await _overtimeService
+                    .CreateHolidayWeekendOvertimeAsync(
+                        attendance);
+            }
+            catch (Exception ex)
+            {
+                errors?.Add(
+                    $"Special leave overtime creation failed " +
+                    $"for employee {attendance.EmployeeId} on " +
+                    $"{attendance.Date}: {ex.Message}");
+            }
         }
         // حضر شفت ناقص
-      else if (!hasFirstShift ||
-              !hasSecondShift)
-        {
-            attendance.Status =
-                AttendanceStatus.PartialAttendance;
-
-        }
-        else     // لا توجد بصمات
-        if (!transactions.Any())
+        else if (!transactions.Any())
         {
             attendance.Status =
                 AttendanceStatus.Absent;
-
-            return;
         }
-
+        else if (!hasFirstShift ||
+                 (schedule.SecondShiftStart.HasValue &&
+                  schedule.SecondShiftEnd.HasValue &&
+                  !hasSecondShift))
+        {
+            attendance.Status =
+                AttendanceStatus.PartialAttendance;
+        }
         else attendance.Status =
               AttendanceStatus.Present;
       
@@ -525,6 +599,12 @@ public class AttendanceCalculator : IAttendanceCalculator
         if (lastCheckOut.TransactionTime <=
             checkIn.TransactionTime)
         {
+            result.CheckIn =
+                checkIn.TransactionTime;
+
+            result.CheckOut =
+                lastCheckOut.TransactionTime;
+
             return result;
         }
 

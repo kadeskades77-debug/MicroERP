@@ -97,6 +97,7 @@ public class AttendancePolicyController : ControllerBase
 
 
     [HttpDelete("{id:int}")]
+    [Authorize(Policy = HRPermissions.Attendance.Delete)]
     public async Task<IActionResult> Delete(
         int id,
         CancellationToken cancellationToken)

@@ -16,13 +16,11 @@ namespace MicroERP.Application.Features.Authorization.Roles.Validators
 
             RuleFor(x => x.Name)
                 .NotEmpty().WithMessage("Role name is required.")
-                .MaximumLength(100)
-                .MustAsync(BeUniqueName).WithMessage("Role name already exists.");
+                .MaximumLength(100);
 
             RuleFor(x => x.Description)
                 .MaximumLength(250)
                 .When(x => !string.IsNullOrWhiteSpace(x.Description));
-
         }
 
         private async Task<bool> BeUniqueName(UpdateRoleDto dto, string name, CancellationToken ct)

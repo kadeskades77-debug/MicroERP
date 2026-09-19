@@ -7,6 +7,7 @@ using MicroERP.Application.Features.Authorization.Roles.Interfaces;
 using MicroERP.Domain.Audit;
 using MicroERP.Domain.Identity;
 using MicroERP.Domin.Identity;
+using MicroERP.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -210,6 +211,19 @@ public class UserRoleService : IUserRoleService
 
         if (rolesToRemove.Count > 0)
         {
+            if (rolesToRemove.Contains(
+                SystemRoles.SuperAdmin,
+                StringComparer.OrdinalIgnoreCase))
+            {
+                var superAdminCount =
+                    await _userManager.GetUsersInRoleAsync(
+                        SystemRoles.SuperAdmin);
+
+                if (superAdminCount.Count <= 1)
+                    return Result.Failure(
+                        "Cannot remove the SuperAdmin role from the last SuperAdmin user.");
+            }
+
             var removeResult =
                 await _userManager.RemoveFromRolesAsync(
                     user,
@@ -297,6 +311,19 @@ public class UserRoleService : IUserRoleService
         if (rolesToRemove.Count == 0)
             return Result.Succeeded(
                 "User does not have the specified roles.");
+
+        if (rolesToRemove.Contains(
+            SystemRoles.SuperAdmin,
+            StringComparer.OrdinalIgnoreCase))
+        {
+            var superAdminCount =
+                await _userManager.GetUsersInRoleAsync(
+                    SystemRoles.SuperAdmin);
+
+            if (superAdminCount.Count <= 1)
+                return Result.Failure(
+                    "Cannot remove the SuperAdmin role from the last SuperAdmin user.");
+        }
 
         var result =
             await _userManager.RemoveFromRolesAsync(

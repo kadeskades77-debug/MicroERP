@@ -34,9 +34,21 @@ public class EmployeeDefinitionProvider
 
             new(
                 groupKey: Group.Key,
+                key: EmployeePermissions.Profile.MyActivity,
+                name: "My Activity",
+                description: "Allows employee to view own activity."
+            ),
+            new(
+                groupKey: Group.Key,
                 key: EmployeePermissions.Profile.ChangePassword,
                 name: "Change Password",
                 description: "Allows employee to change own password."
+            ),
+            new(
+                groupKey: Group.Key,
+                key: EmployeePermissions.Profile.MyLeaveBalance,
+                name: "My Leave Balance",
+                description: "Allows employee to view own leave balance."
             ),
             //==============================EmployeeLeave=======================
              new(

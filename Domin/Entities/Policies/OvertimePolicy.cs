@@ -24,6 +24,9 @@ namespace MicroERP.Domin.Entities.Policies
         public int MaxHoursPerDay { get; set; }
 
 
+        public int MinimumNormalOvertimeMinutes { get; set; } = 0;
+
+
         public bool RequireApproval { get; set; }
 
 

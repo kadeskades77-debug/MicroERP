@@ -8,6 +8,9 @@ namespace MicroERP.Application.Features.Departments.Validators
     {
         public AssignDepartmentManagerValidator()
         {
+            RuleFor(x => x.ManagerEmployeeId)
+                .NotEmpty()
+                .GreaterThan(0);
         }
     }
 }

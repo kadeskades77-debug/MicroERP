@@ -1,4 +1,5 @@
 ﻿using MicroERP.Application.Features.EmployeeAttendance.WorkSchedules.DTOs;
+using MicroERP.Application.Features.Employees.DTOs;
 
 namespace MicroERP.Application.Features.EmployeeAttendance.WorkSchedules.Interfaces
 {
@@ -9,6 +10,14 @@ namespace MicroERP.Application.Features.EmployeeAttendance.WorkSchedules.Interfa
             CancellationToken cancellationToken = default);
 
         Task<List<WorkScheduleDto>> GetAllAsync(
+            CancellationToken cancellationToken = default);
+
+        Task<List<WorkScheduleDto>> GetFilteredAsync(
+            WorkScheduleFilterDto filter,
+            CancellationToken cancellationToken = default);
+
+        Task<List<EmployeeListDto>> GetEmployeesByScheduleIdAsync(
+            int scheduleId,
             CancellationToken cancellationToken = default);
     }
 }

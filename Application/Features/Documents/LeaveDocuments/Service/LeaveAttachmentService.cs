@@ -443,6 +443,10 @@ namespace MicroERP.Application.Features.Documents.LeaveDocuments.Service
                     "Attachment not found");
 
 
+            var leaveId = attachment.EmployeeLeaveId ?? attachment.EmployeeSpecialLeaveId;
+            var isRegularLeave = attachment.EmployeeLeaveId != null;
+            var category = isRegularLeave ? LeaveCategory.Regular : LeaveCategory.Special;
+
             await _fileStorage.DeleteFileAsync(
                 attachment.FilePath,
                 cancellationToken);
@@ -453,8 +457,66 @@ namespace MicroERP.Application.Features.Documents.LeaveDocuments.Service
 
             await _context.SaveChangesAsync(cancellationToken);
 
+            await _auditService.LogAsync(
+                AuditActions.Delete,
+                nameof(LeaveAttachment),
+                attachment.Id.ToString(),
+                new
+                {
+                    attachment.Id,
+                    attachment.FileName,
+                    attachment.FilePath,
+                    EmployeeLeaveId = attachment.EmployeeLeaveId,
+                    EmployeeSpecialLeaveId = attachment.EmployeeSpecialLeaveId,
+                    Category = category
+                },
+                null);
 
             return Result.Succeeded();
+        }
+
+
+        public async Task<Result<FileStreamResult>> DownloadAsync(int attachmentId,
+            CancellationToken cancellationToken = default)
+        {
+            var attachment = await _context.LeaveAttachments
+                .FirstOrDefaultAsync(
+                    x => x.Id == attachmentId,
+                    cancellationToken);
+
+            if (attachment == null)
+            {
+                return Result<FileStreamResult>.Failure("Attachment not found.");
+            }
+
+            var fileResult = await _fileStorage.GetFileAsync(
+                attachment.FilePath,
+                cancellationToken);
+
+            if (!fileResult.Success)
+            {
+                return Result<FileStreamResult>.Failure(fileResult.Message);
+            }
+
+            var streamResult = fileResult.Data;
+            var downloadResult = new FileStreamResult(
+                streamResult.Stream,
+                streamResult.ContentType,
+                attachment.FileName);
+
+            return Result<FileStreamResult>.Succeeded(downloadResult);
+        }
+
+
+        public async Task<LeaveAttachment?> GetAttachmentForDeleteAsync(
+            int attachmentId,
+            CancellationToken cancellationToken = default)
+        {
+            return await _context.LeaveAttachments
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    x => x.Id == attachmentId,
+                    cancellationToken);
         }
     }
 }

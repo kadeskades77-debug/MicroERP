@@ -7,6 +7,7 @@ namespace MicroERP.Application.Features.Authorization.Permissions.Interfaces
     public interface IPermissionService
     {
         Task<Result<List<PermissionDto>>> GetAllAsync(
+            string? search = null,
             CancellationToken cancellationToken = default);
 
         Task<Result<PermissionDto>> GetByIdAsync(

@@ -11,9 +11,11 @@ using MicroERP.Application.Features.Documents.EmployeeDocuments.Interfaces;
 using MicroERP.Application.Features.Employees.DTOs;
 using MicroERP.Application.Features.Employees.Interfaces;
 using MicroERP.Application.Features.Leaves.EmployeeLeaveBalances.Interfaces;
+using MicroERP.Application.Features.Notifications.DTOs;
+using MicroERP.Application.Features.Notifications.Interfaces;
+using MicroERP.Domin.Enums;
 using MicroERP.Domain.Audit;
 using MicroERP.Domin.Entities.Employees;
-using MicroERP.Domin.Enums;
 using MicroERP.Domin.Identity;
 using Microsoft.EntityFrameworkCore;
 
@@ -30,6 +32,8 @@ namespace MicroERP.Application.Features.Employees.Services
         private readonly IDepartmentQueries _departmentQueries;
         private readonly ILeaveBalanceGenerator _leaveBalanceGenerator;
         private readonly IEmployeeDocumentService _employeeDocumentService;
+        private readonly INotificationService _notificationService;
+        private readonly INotificationRecipientResolver _notificationRecipientResolver;
 
         public EmployeeService(
            IApplicationDbContext context,
@@ -39,7 +43,9 @@ namespace MicroERP.Application.Features.Employees.Services
            IEmployeeQueries employeeQueries,
            IDepartmentQueries departmentQueries,
            ILeaveBalanceGenerator leaveBalanceGenerator,
-           IEmployeeDocumentService employeeDocumentService)
+           IEmployeeDocumentService employeeDocumentService,
+           INotificationService notificationService,
+           INotificationRecipientResolver notificationRecipientResolver)
         {
             _context = context;
             _authService = authService;
@@ -49,6 +55,8 @@ namespace MicroERP.Application.Features.Employees.Services
             _departmentQueries = departmentQueries;
             _leaveBalanceGenerator = leaveBalanceGenerator;
             _employeeDocumentService = employeeDocumentService;
+            _notificationService = notificationService;
+            _notificationRecipientResolver = notificationRecipientResolver;
         }
 
 
@@ -191,6 +199,107 @@ namespace MicroERP.Application.Features.Employees.Services
                     return result;
                 }
 
+                // =========================================================
+                // Notifications
+                // =========================================================
+
+                try
+                {
+                    var newEmployeeUserId =
+                        userResult.Data.UserId;
+                    var newEmployeeId =
+                        result.Data.EmployeeId;
+                    var userName =
+                        result.Data.UserName;
+
+                    await _notificationService.CreateAsync(
+                        new CreateNotificationDto
+                        {
+                            RecipientUserId =
+                                newEmployeeUserId,
+                            Title =
+                                "Welcome to MicroERP",
+                            Message =
+                                $"Welcome to MicroERP. We are happy to have you in the {department.NameEn} department.",
+                            Type =
+                                NotificationType.Info,
+                            Priority =
+                                NotificationPriority.Normal,
+                            Module =
+                                "Employee",
+                            EntityType =
+                                "Employee",
+                            EntityId =
+                                newEmployeeId
+                        },
+                        cancellationToken);
+
+                    await _notificationService.CreateAsync(
+                        new CreateNotificationDto
+                        {
+                            RecipientUserId =
+                                newEmployeeUserId,
+                            Title =
+                                "Account Created",
+                            Message =
+                                $"Your MicroERP account has been created. Username: {userName}. Please change your initial password after your first login.",
+                            Type =
+                                NotificationType.Warning,
+                            Priority =
+                                NotificationPriority.High,
+                            Module =
+                                "Employee",
+                            EntityType =
+                                "Employee",
+                            EntityId =
+                                newEmployeeId
+                        },
+                        cancellationToken);
+
+                    if (department.ManagerEmployeeId.HasValue &&
+                        department.ManagerEmployeeId !=
+                            newEmployeeId)
+                    {
+                        var managerEmployee =
+                            await _employeeQueries.GetByIdAsync(
+                                department.ManagerEmployeeId
+                                    .Value);
+
+                        if (managerEmployee is not null)
+                        {
+                            await _notificationService.CreateAsync(
+                                new CreateNotificationDto
+                                {
+                                    RecipientUserId =
+                                        managerEmployee
+                                            .UserId,
+                                    Title =
+                                        "New Employee Added",
+                                    Message =
+                                        $"A new employee, {dto.FullName}, has been added to your department ({department.NameEn}).",
+                                    Type =
+                                        NotificationType
+                                            .Info,
+                                    Priority =
+                                        NotificationPriority
+                                            .Normal,
+                                    Module =
+                                        "Employee",
+                                    EntityType =
+                                        "Employee",
+                                    EntityId =
+                                        newEmployeeId
+                                },
+                                cancellationToken);
+                        }
+                    }
+                }
+                catch
+                {
+                    // Notification failure must not
+                    // affect the Employee operation.
+                }
+
                 return result;
             }
             catch (Exception)
@@ -259,68 +368,252 @@ namespace MicroERP.Application.Features.Employees.Services
         {
             try
             {
-                return await _unitOfWork.ExecuteAsync(async () =>
-                {
-                    var employee =
-                        await _employeeQueries.GetByIdAsync(employeeId);
+                string? transferEmployeeUserId = null;
+                string? transferEmployeeName = null;
+                string? oldDeptName = null;
+                string? newDeptName = null;
+                int capturedOldDeptId = 0;
+                int capturedNewDeptId = 0;
 
-                    if (employee is null)
-                        return Result.Failure(
-                            "Employee not found.");
-
-                    var newDepartment =
-                        await _departmentQueries.GetByIdAsync(
-                            dto.DepartmentId);
-
-                    if (newDepartment is null)
-                        return Result.Failure(
-                            "Department not found.");
-
-                    if (employee.DepartmentId == dto.DepartmentId)
-                        return Result.Failure(
-                            "Employee already belongs to this department.");
-
-                    var oldDepartmentId =
-                        employee.DepartmentId;
-
-                    var oldDepartment =
-                        await _departmentQueries.GetByIdAsync(
-                            oldDepartmentId);
-
-                    var removedAsManager = false;
-
-                    if (oldDepartment is not null &&
-                        oldDepartment.ManagerEmployeeId == employee.Id)
+                var result =
+                    await _unitOfWork.ExecuteAsync(async () =>
                     {
-                        oldDepartment.ManagerEmployeeId = null;
-                        oldDepartment.HasManager = false;
+                        var employee =
+                            await _employeeQueries.GetByIdAsync(employeeId);
 
-                        removedAsManager = true;
+                        if (employee is null)
+                            return Result.Failure(
+                                "Employee not found.");
+
+                        var managedDept =
+                            await _departmentQueries
+                                .GetByManagerIdAsync(
+                                    employee.Id);
+
+                        if (managedDept is not null)
+                        {
+                            return Result.Failure(
+                                "Cannot transfer a department " +
+                                "manager through ordinary " +
+                                "transfer. Use the dedicated " +
+                                "Manager Transfer flow.");
+                        }
+
+                        var newDepartment =
+                            await _departmentQueries.GetByIdAsync(
+                                dto.DepartmentId);
+
+                        if (newDepartment is null)
+                            return Result.Failure(
+                                "Department not found.");
+
+                        if (!newDepartment.IsActive)
+                            return Result.Failure(
+                                "Cannot transfer employee to an inactive department.");
+
+                        if (employee.DepartmentId == dto.DepartmentId)
+                            return Result.Failure(
+                                "Employee already belongs to this department.");
+
+                        if (employee.PositionId.HasValue)
+                        {
+                            var currentPosition =
+                                await _context.Positions
+                                    .FirstOrDefaultAsync(
+                                        x => x.Id ==
+                                            employee.PositionId.Value,
+                                        cancellationToken);
+
+                            if (currentPosition is not null &&
+                                currentPosition.AssignmentType
+                                    == PositionAssignmentType
+                                        .SinglePerDepartment)
+                            {
+                                var conflictExists =
+                                    await _context.Employees
+                                        .AnyAsync(
+                                            x =>
+                                                x.PositionId ==
+                                                    employee.PositionId &&
+                                                x.DepartmentId ==
+                                                    dto.DepartmentId &&
+                                                x.Id != employee.Id,
+                                            cancellationToken);
+
+                                if (conflictExists)
+                                {
+                                    return Result.Failure(
+                                        "Cannot transfer employee. " +
+                                        "The current position is already " +
+                                        "assigned to another employee in " +
+                                        "the target department.");
+                                }
+                            }
+                        }
+
+                        var oldDepartmentId =
+                            employee.DepartmentId;
+
+                        employee.DepartmentId =
+                            dto.DepartmentId;
+
+                        await _auditService.LogAsync(
+                            AuditActions.Update,
+                            nameof(Employee),
+                            employee.Id.ToString(),
+                            new
+                            {
+                                DepartmentId = oldDepartmentId
+                            },
+                            new
+                            {
+                                employee.DepartmentId
+                            });
+
+                        await _context.SaveChangesAsync(
+                            cancellationToken);
+
+                        transferEmployeeUserId =
+                            employee.UserId;
+                        transferEmployeeName =
+                            employee.User.FullName;
+                        var oldDepartment =
+                            await _departmentQueries.GetByIdAsync(
+                                oldDepartmentId);
+                        oldDeptName =
+                            oldDepartment?.NameEn;
+                        newDeptName =
+                            newDepartment.NameEn;
+                        capturedOldDeptId =
+                            oldDepartmentId;
+                        capturedNewDeptId =
+                            dto.DepartmentId;
+
+                        return Result.Succeeded(
+                            "Employee transferred successfully.");
+                    });
+
+                if (!result.Success)
+                    return result;
+
+                // =========================================================
+                // Notifications
+                // =========================================================
+
+                try
+                {
+                    var notifiedRecipients =
+                        new HashSet<string>();
+
+                    if (!string.IsNullOrWhiteSpace(
+                        transferEmployeeUserId))
+                    {
+                        await _notificationService.CreateAsync(
+                            new CreateNotificationDto
+                            {
+                                RecipientUserId =
+                                    transferEmployeeUserId,
+                                Title =
+                                    "Department Transfer",
+                                Message =
+                                    $"You have been transferred from {oldDeptName ?? "your previous department"} to {newDeptName ?? "a new department"}.",
+                                Type =
+                                    NotificationType.Info,
+                                Priority =
+                                    NotificationPriority.Normal,
+                                Module =
+                                    "Employee",
+                                EntityType =
+                                    "Employee",
+                                EntityId =
+                                    employeeId
+                            },
+                            cancellationToken);
+
+                        notifiedRecipients.Add(
+                            transferEmployeeUserId);
                     }
 
-                    employee.DepartmentId =
-                        dto.DepartmentId;
+                    var previousManagerUserId =
+                        await _notificationRecipientResolver
+                            .ResolveAdministrativeRecipientAsync(
+                                employeeId,
+                                capturedOldDeptId,
+                                cancellationToken);
 
-                    await _auditService.LogAsync(
-                        AuditActions.Update,
-                        nameof(Employee),
-                        employee.Id.ToString(),
-                        new
-                        {
-                            DepartmentId = oldDepartmentId
-                        },
-                        new
-                        {
-                            employee.DepartmentId,
-                            RemovedAsManager = removedAsManager
-                        });
+                    if (!string.IsNullOrWhiteSpace(
+                        previousManagerUserId) &&
+                        !notifiedRecipients.Contains(
+                            previousManagerUserId))
+                    {
+                        await _notificationService.CreateAsync(
+                            new CreateNotificationDto
+                            {
+                                RecipientUserId =
+                                    previousManagerUserId,
+                                Title =
+                                    "Employee Transferred",
+                                Message =
+                                    $"{transferEmployeeName ?? "An employee"} has been transferred from your department to {newDeptName ?? "a new department"}.",
+                                Type =
+                                    NotificationType.Info,
+                                Priority =
+                                    NotificationPriority.Normal,
+                                Module =
+                                    "Employee",
+                                EntityType =
+                                    "Employee",
+                                EntityId =
+                                    employeeId
+                            },
+                            cancellationToken);
 
-                    await _context.SaveChangesAsync(
-                        cancellationToken);
+                        notifiedRecipients.Add(
+                            previousManagerUserId);
+                    }
 
-                    return Result.Succeeded(
-                        "Employee transferred successfully.");
-                });
+                    var newManagerUserId =
+                        await _notificationRecipientResolver
+                            .ResolveAdministrativeRecipientAsync(
+                                employeeId,
+                                capturedNewDeptId,
+                                cancellationToken);
+
+                    if (!string.IsNullOrWhiteSpace(
+                        newManagerUserId) &&
+                        !notifiedRecipients.Contains(
+                            newManagerUserId))
+                    {
+                        await _notificationService.CreateAsync(
+                            new CreateNotificationDto
+                            {
+                                RecipientUserId =
+                                    newManagerUserId,
+                                Title =
+                                    "Employee Transferred",
+                                Message =
+                                    $"{transferEmployeeName ?? "An employee"} has been transferred to your department from {oldDeptName ?? "a previous department"}.",
+                                Type =
+                                    NotificationType.Info,
+                                Priority =
+                                    NotificationPriority.Normal,
+                                Module =
+                                    "Employee",
+                                EntityType =
+                                    "Employee",
+                                EntityId =
+                                    employeeId
+                            },
+                            cancellationToken);
+                    }
+                }
+                catch
+                {
+                    // Notification failure must not
+                    // affect the Employee operation.
+                }
+
+                return result;
             }
             catch (Exception)
             {
@@ -336,48 +629,100 @@ namespace MicroERP.Application.Features.Employees.Services
         {
             try
             {
-                return await _unitOfWork.ExecuteAsync(async () =>
-                {
-                    if (dto.Salary <= 0)
-                        return Result.Failure(
-                            "Salary must be greater than zero.");
+                string? salaryEmployeeUserId = null;
+                decimal newSalary = 0;
 
-                    var employee =
-                        await _employeeQueries
-                            .GetByIdAsync(employeeId);
-
-                    if (employee is null)
-                        return Result.Failure(
-                            "Employee not found.");
-
-                    if (employee.Salary == dto.Salary)
-                        return Result.Failure(
-                            "The new salary is the same as the current salary.");
-
-                    var oldValues = new
+                var result =
+                    await _unitOfWork.ExecuteAsync(async () =>
                     {
-                        employee.Salary
-                    };
+                        if (dto.Salary <= 0)
+                            return Result.Failure(
+                                "Salary must be greater than zero.");
 
-                    employee.Salary =
-                        dto.Salary;
+                        var employee =
+                            await _employeeQueries
+                                .GetByIdAsync(employeeId);
 
-                    await _context.SaveChangesAsync(
-                        cancellationToken);
+                        if (employee is null)
+                            return Result.Failure(
+                                "Employee not found.");
 
-                    await _auditService.LogAsync(
-                        AuditActions.Update,
-                        nameof(Employee),
-                        employee.Id.ToString(),
-                        oldValues,
-                        new
+                        if (employee.Salary == dto.Salary)
+                            return Result.Failure(
+                                "The new salary is the same as the current salary.");
+
+                        var oldValues = new
                         {
                             employee.Salary
-                        });
+                        };
 
-                    return Result.Succeeded(
-                        "Employee salary updated successfully.");
-                });
+                        employee.Salary =
+                            dto.Salary;
+
+                        await _context.SaveChangesAsync(
+                            cancellationToken);
+
+                        await _auditService.LogAsync(
+                            AuditActions.Update,
+                            nameof(Employee),
+                            employee.Id.ToString(),
+                            oldValues,
+                            new
+                            {
+                                employee.Salary
+                            });
+
+                        salaryEmployeeUserId =
+                            employee.UserId;
+                        newSalary =
+                            dto.Salary;
+
+                        return Result.Succeeded(
+                            "Employee salary updated successfully.");
+                    });
+
+                if (!result.Success)
+                    return result;
+
+                // =========================================================
+                // Notification
+                // =========================================================
+
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(
+                        salaryEmployeeUserId))
+                    {
+                        await _notificationService.CreateAsync(
+                            new CreateNotificationDto
+                            {
+                                RecipientUserId =
+                                    salaryEmployeeUserId,
+                                Title =
+                                    "Salary Updated",
+                                Message =
+                                    $"Your salary has been updated to {newSalary:N2}.",
+                                Type =
+                                    NotificationType.Info,
+                                Priority =
+                                    NotificationPriority.Normal,
+                                Module =
+                                    "Employee",
+                                EntityType =
+                                    "Employee",
+                                EntityId =
+                                    employeeId
+                            },
+                            cancellationToken);
+                    }
+                }
+                catch
+                {
+                    // Notification failure must not
+                    // affect the Employee operation.
+                }
+
+                return result;
             }
             catch (Exception)
             {
@@ -501,6 +846,48 @@ namespace MicroERP.Application.Features.Employees.Services
                         Phone = phone
                     });
 
+                // =========================================================
+                // Email change notification
+                // =========================================================
+
+                if (!string.Equals(
+                    email,
+                    oldValues.Email,
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    try
+                    {
+                        await _notificationService.CreateAsync(
+                            new CreateNotificationDto
+                            {
+                                RecipientUserId =
+                                    employee.UserId,
+                                Title =
+                                    "Email Changed",
+                                Message =
+                                    $"Your MicroERP account email has been changed to {email}.",
+                                Type =
+                                    NotificationType
+                                        .Warning,
+                                Priority =
+                                    NotificationPriority
+                                        .High,
+                                Module =
+                                    "Employee",
+                                EntityType =
+                                    "Employee",
+                                EntityId =
+                                    employee.Id
+                            },
+                            cancellationToken);
+                    }
+                    catch
+                    {
+                        // Notification failure must not
+                        // affect the Employee operation.
+                    }
+                }
+
                 return Result.Succeeded(
                     "Employee updated successfully.");
             }
@@ -540,10 +927,70 @@ namespace MicroERP.Application.Features.Employees.Services
                     return Result.Failure(
                         "Employee is already assigned to this work schedule.");
 
+                var oldWorkScheduleId =
+                    employee.WorkScheduleId;
+
                 employee.WorkScheduleId = workScheduleId;
 
                 await _context.SaveChangesAsync(
                     cancellationToken);
+
+                await _auditService.LogAsync(
+                    AuditActions.Update,
+                    nameof(Employee),
+                    employee.Id.ToString(),
+                    new
+                    {
+                        WorkScheduleId = oldWorkScheduleId
+                    },
+                    new
+                    {
+                        employee.WorkScheduleId
+                    });
+
+                // =========================================================
+                // Notification
+                // =========================================================
+
+                try
+                {
+                    var workSchedule =
+                        await _context.WorkSchedules
+                            .FirstOrDefaultAsync(
+                                x => x.Id == workScheduleId,
+                                cancellationToken);
+
+                    var scheduleName =
+                        workSchedule?.Name
+                            ?? "your assigned schedule";
+
+                    await _notificationService.CreateAsync(
+                        new CreateNotificationDto
+                        {
+                            RecipientUserId =
+                                employee.UserId,
+                            Title =
+                                "Work Schedule Updated",
+                            Message =
+                                $"Your work schedule has been updated to: {scheduleName}.",
+                            Type =
+                                NotificationType.Info,
+                            Priority =
+                                NotificationPriority.Normal,
+                            Module =
+                                "Employee",
+                            EntityType =
+                                "Employee",
+                            EntityId =
+                                employeeId
+                        },
+                        cancellationToken);
+                }
+                catch
+                {
+                    // Notification failure must not
+                    // affect the Employee operation.
+                }
 
                 return Result.Succeeded(
                     "Work schedule assigned to employee successfully.");
@@ -590,6 +1037,16 @@ namespace MicroERP.Application.Features.Employees.Services
                     return Result.Failure(
                         "No employees found in this department.");
 
+                var workSchedule =
+                    await _context.WorkSchedules
+                        .FirstOrDefaultAsync(
+                            x => x.Id == workScheduleId,
+                            cancellationToken);
+
+                string scheduleName =
+                    workSchedule?.Name
+                        ?? "the assigned schedule";
+
                 foreach (var employee in employees)
                 {
                     employee.WorkScheduleId = workScheduleId;
@@ -598,8 +1055,151 @@ namespace MicroERP.Application.Features.Employees.Services
                 await _context.SaveChangesAsync(
                     cancellationToken);
 
+                // =========================================================
+                // Notifications
+                // =========================================================
+
+                try
+                {
+                    int affectedCount =
+                        employees.Count;
+
+                    if (affectedCount <= 30)
+                    {
+                        var notified =
+                            new HashSet<string>(
+                                StringComparer.Ordinal);
+
+                        foreach (var emp in employees)
+                        {
+                            if (string.IsNullOrWhiteSpace(
+                                emp.UserId))
+                                continue;
+
+                            if (!notified.Add(
+                                emp.UserId))
+                                continue;
+
+                            await _notificationService
+                                .CreateAsync(
+                                    new CreateNotificationDto
+                                    {
+                                        RecipientUserId =
+                                            emp.UserId,
+                                        Title =
+                                            "Work Schedule Updated",
+                                        Message =
+                                            $"Your work schedule has been updated to: {scheduleName}.",
+                                        Type =
+                                            NotificationType.Info,
+                                        Priority =
+                                            NotificationPriority.Normal,
+                                        Module =
+                                            "Employee",
+                                        EntityType =
+                                            "Employee",
+                                        EntityId =
+                                            emp.Id
+                                    },
+                                    cancellationToken);
+                        }
+                    }
+                    else
+                    {
+                        string? adminRecipient =
+                            await _notificationRecipientResolver
+                                .ResolveAdministrativeRecipientAsync(
+                                    employees[0].Id,
+                                    departmentId,
+                                    cancellationToken);
+
+                        if (!string.IsNullOrWhiteSpace(
+                            adminRecipient))
+                        {
+                            await _notificationService
+                                .CreateAsync(
+                                    new CreateNotificationDto
+                                    {
+                                        RecipientUserId =
+                                            adminRecipient,
+                                        Title =
+                                            "Bulk Work Schedule Update",
+                                        Message =
+                                            $"Work schedule '{scheduleName}' has been assigned to {affectedCount} employees in your department.",
+                                        Type =
+                                            NotificationType.Info,
+                                        Priority =
+                                            NotificationPriority.Normal,
+                                        Module =
+                                            "Employee",
+                                        EntityType =
+                                            "Department",
+                                        EntityId =
+                                            departmentId
+                                    },
+                                    cancellationToken);
+                        }
+                    }
+                }
+                catch
+                {
+                    // Notification failure must not
+                    // affect the Employee operation.
+                }
+
                 return Result.Succeeded(
                     "Work schedule assigned to department employees successfully.");
+            }
+            catch (Exception)
+            {
+                return Result.Failure(
+                    "An unexpected error occurred.");
+            }
+        }
+
+
+
+        public async Task<Result> UnassignWorkScheduleAsync(int employeeId,
+        CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                var employee =
+                    await _context.Employees
+                        .FirstOrDefaultAsync(
+                            x => x.Id == employeeId,
+                            cancellationToken);
+
+                if (employee is null)
+                    return Result.Failure(
+                        "Employee not found.");
+
+                if (employee.WorkScheduleId == null)
+                    return Result.Failure(
+                        "Employee is not assigned to any work schedule.");
+
+                var oldWorkScheduleId =
+                    employee.WorkScheduleId;
+
+                employee.WorkScheduleId = null;
+
+                await _context.SaveChangesAsync(
+                    cancellationToken);
+
+                await _auditService.LogAsync(
+                    AuditActions.Update,
+                    nameof(Employee),
+                    employee.Id.ToString(),
+                    new
+                    {
+                        WorkScheduleId = oldWorkScheduleId
+                    },
+                    new
+                    {
+                        employee.WorkScheduleId
+                    });
+
+                return Result.Succeeded();
             }
             catch (Exception)
             {
@@ -645,7 +1245,77 @@ namespace MicroERP.Application.Features.Employees.Services
                     return Result.Failure(
                         result.Message);
 
-               
+                if (employee.PositionId.HasValue)
+                {
+                    var removedPositionId =
+                        employee.PositionId;
+
+                    var removedPosition =
+                        await _context.Positions
+                            .FirstOrDefaultAsync(
+                                x =>
+                                    x.Id ==
+                                        removedPositionId.Value,
+                                cancellationToken);
+
+                    employee.PositionId = null;
+
+                    await _auditService.LogAsync(
+                        AuditActions.Update,
+                        nameof(Employee),
+                        employee.Id.ToString(),
+                        new
+                        {
+                            PositionId =
+                                removedPositionId
+                        },
+                        new
+                        {
+                            PositionId =
+                                (int?)null
+                        },
+                        cancellationToken);
+
+                    try
+                    {
+                        if (!string.IsNullOrWhiteSpace(
+                            employee.UserId))
+                        {
+                            await _notificationService
+                                .CreateAsync(
+                                    new CreateNotificationDto
+                                    {
+                                        RecipientUserId =
+                                            employee.UserId,
+                                        Title =
+                                            "Position Removed",
+                                        Message =
+                                            $"You have been removed " +
+                                            $"from the position " +
+                                            $"'{removedPosition?.NameEn ?? "N/A"}' " +
+                                            $"due to account deletion.",
+                                        Type =
+                                            NotificationType
+                                                .Info,
+                                        Priority =
+                                            NotificationPriority
+                                                .Normal,
+                                        Module =
+                                            "Employee",
+                                        EntityType =
+                                            "Position",
+                                        EntityId =
+                                            removedPositionId
+                                    },
+                                    cancellationToken);
+                        }
+                    }
+                    catch
+                    {
+                        // Notification failure must not
+                        // affect the business operation.
+                    }
+                }
 
                 var oldValues = new
                 {
@@ -740,6 +1410,45 @@ namespace MicroERP.Application.Features.Employees.Services
                         employee.IsDeleted,
                         employee.IsActive
                     });
+
+                // =========================================================
+                // Notification
+                // =========================================================
+
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(
+                        employee.UserId))
+                    {
+                        await _notificationService
+                            .CreateAsync(
+                                new CreateNotificationDto
+                                {
+                                    RecipientUserId =
+                                        employee.UserId,
+                                    Title =
+                                        "Account Restored",
+                                    Message =
+                                        "Your account has been restored and reactivated. You can now access MicroERP again.",
+                                    Type =
+                                        NotificationType.Info,
+                                    Priority =
+                                        NotificationPriority.Normal,
+                                    Module =
+                                        "Employee",
+                                    EntityType =
+                                        "Employee",
+                                    EntityId =
+                                        employee.Id
+                                },
+                                cancellationToken);
+                    }
+                }
+                catch
+                {
+                    // Notification failure must not
+                    // affect the Employee operation.
+                }
 
                 return Result.Succeeded(
                     "Employee restored successfully.");
@@ -878,6 +1587,86 @@ namespace MicroERP.Application.Features.Employees.Services
                     employee.IsActive = false;
                 }
 
+                if ((dto.Status == EmployeeStatus.Resigned ||
+                     dto.Status == EmployeeStatus.Deactivated) &&
+                    employee.PositionId.HasValue)
+                {
+                    var removedPositionId =
+                        employee.PositionId;
+
+                    var removedPosition =
+                        await _context.Positions
+                            .FirstOrDefaultAsync(
+                                x =>
+                                    x.Id ==
+                                        removedPositionId.Value,
+                                cancellationToken);
+
+                    employee.PositionId = null;
+
+                    await _auditService.LogAsync(
+                        AuditActions.Update,
+                        nameof(Employee),
+                        employee.Id.ToString(),
+                        new
+                        {
+                            PositionId =
+                                removedPositionId
+                        },
+                        new
+                        {
+                            PositionId =
+                                (int?)null
+                        },
+                        cancellationToken);
+
+                    try
+                    {
+                        if (!string.IsNullOrWhiteSpace(
+                            employee.UserId))
+                        {
+                            var reason =
+                                dto.Status ==
+                                    EmployeeStatus.Resigned
+                                        ? "resignation"
+                                        : "deactivation";
+
+                            await _notificationService
+                                .CreateAsync(
+                                    new CreateNotificationDto
+                                    {
+                                        RecipientUserId =
+                                            employee.UserId,
+                                        Title =
+                                            "Position Removed",
+                                        Message =
+                                            $"You have been removed " +
+                                            $"from the position " +
+                                            $"'{removedPosition?.NameEn ?? "N/A"}' " +
+                                            $"due to {reason}.",
+                                        Type =
+                                            NotificationType
+                                                .Info,
+                                        Priority =
+                                            NotificationPriority
+                                                .Normal,
+                                        Module =
+                                            "Employee",
+                                        EntityType =
+                                            "Position",
+                                        EntityId =
+                                            removedPositionId
+                                    },
+                                    cancellationToken);
+                        }
+                    }
+                    catch
+                    {
+                        // Notification failure must not
+                        // affect the business operation.
+                    }
+                }
+
                 await _context.SaveChangesAsync(
                     cancellationToken);
 
@@ -892,6 +1681,118 @@ namespace MicroERP.Application.Features.Employees.Services
                         employee.IsActive
                     });
 
+                // =========================================================
+                // Notifications
+                // =========================================================
+
+                try
+                {
+                    EmployeeStatus newStatus =
+                        employee.Status;
+
+                    if (newStatus
+                            == EmployeeStatus.Active)
+                    {
+                        string activeRecipient =
+                            employee.UserId;
+
+                        if (!string.IsNullOrWhiteSpace(
+                            activeRecipient))
+                        {
+                            await _notificationService
+                                .CreateAsync(
+                                    new CreateNotificationDto
+                                    {
+                                        RecipientUserId =
+                                            activeRecipient,
+                                        Title =
+                                            "Account Reactivated",
+                                        Message =
+                                            "Your account has been reactivated and is now active in MicroERP.",
+                                        Type =
+                                            NotificationType.Info,
+                                        Priority =
+                                            NotificationPriority.Normal,
+                                        Module =
+                                            "Employee",
+                                        EntityType =
+                                            "Employee",
+                                        EntityId =
+                                            employee.Id
+                                    },
+                                    cancellationToken);
+                        }
+                    }
+                    else if (
+                        newStatus
+                            == EmployeeStatus.Suspended
+                        || newStatus
+                            == EmployeeStatus.Resigned)
+                    {
+                        string? adminRecipient =
+                            await _notificationRecipientResolver
+                                .ResolveAdministrativeRecipientAsync(
+                                    employee.Id,
+                                    employee.DepartmentId,
+                                    cancellationToken);
+
+                        if (!string.IsNullOrWhiteSpace(
+                            adminRecipient)
+                            && !string.Equals(
+                                adminRecipient,
+                                employee.UserId,
+                                StringComparison.Ordinal))
+                        {
+                            string statusLabel =
+                                newStatus
+                                    == EmployeeStatus.Suspended
+                                        ? "suspended"
+                                        : "has resigned";
+
+                            string departmentName =
+                                employee.Department?.NameEn
+                                    ?? "the department";
+
+                            await _notificationService
+                                .CreateAsync(
+                                    new CreateNotificationDto
+                                    {
+                                        RecipientUserId =
+                                            adminRecipient,
+                                        Title =
+                                            newStatus
+                                                == EmployeeStatus.Suspended
+                                                    ? "Employee Suspended"
+                                                    : "Employee Resigned",
+                                        Message =
+                                            $"Employee {employee.User.FullName} ({departmentName}) {statusLabel}.",
+                                        Type =
+                                            newStatus
+                                                == EmployeeStatus.Suspended
+                                                    ? NotificationType.Warning
+                                                    : NotificationType.Info,
+                                        Priority =
+                                            newStatus
+                                                == EmployeeStatus.Suspended
+                                                    ? NotificationPriority.High
+                                                    : NotificationPriority.Normal,
+                                        Module =
+                                            "Employee",
+                                        EntityType =
+                                            "Employee",
+                                        EntityId =
+                                            employee.Id
+                                    },
+                                    cancellationToken);
+                        }
+                    }
+                }
+                catch
+                {
+                    // Notification failure must not
+                    // affect the Employee operation.
+                }
+
                 return Result.Succeeded(
                     "Employee status changed successfully.");
             }
@@ -901,7 +1802,6 @@ namespace MicroERP.Application.Features.Employees.Services
                     "An unexpected error occurred.");
             }
         }
-
 
 
 

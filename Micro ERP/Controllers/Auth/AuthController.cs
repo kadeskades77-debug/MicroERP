@@ -59,9 +59,11 @@ public class AuthController : BaseApiController
   }
 
     [HttpPut("change-password")]
-    [AllowAnonymous]
+    [Authorize]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordDto dto)
     {
+        dto.UserId = GetCurrentUserId();
+
         var result = await _authService.ChangePasswordAsync(dto);
 
         if (!result.Success)
@@ -146,5 +148,53 @@ public class AuthController : BaseApiController
             return BadRequest(result);
 
         return Ok(result);
+    }
+
+
+    //================ USER MANAGEMENT =================
+
+    [HttpGet("users")]
+    [Authorize(Policy = IdentityPermissions.User.View)]
+    public async Task<IActionResult> GetUsers(
+        [FromQuery] string? search,
+        [FromQuery] bool? isActive,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 20,
+        CancellationToken cancellationToken = default)
+    {
+        return HandleResult(
+            await _authService.GetUsersAsync(
+                search, isActive, pageNumber, pageSize, cancellationToken));
+    }
+
+    [HttpGet("users/{userId}")]
+    [Authorize(Policy = IdentityPermissions.User.View)]
+    public async Task<IActionResult> GetUserById(
+        string userId,
+        CancellationToken cancellationToken)
+    {
+        return HandleResult(
+            await _authService.GetUserByIdAsync(userId, cancellationToken));
+    }
+
+    [HttpPost("users")]
+    [Authorize(Policy = IdentityPermissions.User.Register)]
+    public async Task<IActionResult> CreateUser(
+        [FromBody] CreateUserDto dto,
+        CancellationToken cancellationToken)
+    {
+        return HandleResult(
+            await _authService.CreateUserAsync(dto, cancellationToken));
+    }
+
+    [HttpPut("users/{userId}")]
+    [Authorize(Policy = IdentityPermissions.User.ChangeEmail)]
+    public async Task<IActionResult> UpdateUser(
+        string userId,
+        [FromBody] UpdateUserDto dto,
+        CancellationToken cancellationToken)
+    {
+        return HandleResult(
+            await _authService.UpdateUserAsync(userId, dto, cancellationToken));
     }
 }

@@ -163,9 +163,11 @@ public class AttendanceLogProcessor : IAttendanceLogProcessor
         var employeeDevices = await _context.EmployeeAttendanceDevices
             .Include(x => x.Employee)
                 .ThenInclude(x => x.WorkSchedule)
+            .Include(x => x.AttendanceDevice)
             .Where(x =>
                 deviceIds.Contains(x.AttendanceDeviceId) &&
-                employeeCodes.Contains(x.DeviceEmployeeId))
+                employeeCodes.Contains(x.DeviceEmployeeId) &&
+                !x.AttendanceDevice.IsDeleted)
             .ToListAsync(cancellationToken);
 
 
@@ -390,6 +392,7 @@ public class AttendanceLogProcessor : IAttendanceLogProcessor
         {
             await _calculator.CalculateAsync(
                 attendance,
+                null,
                 cancellationToken);
             await _overtimeService.CreateHolidayWeekendOvertimeAsync(
                attendance,

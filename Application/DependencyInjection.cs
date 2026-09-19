@@ -34,6 +34,8 @@ using MicroERP.Application.Features.Employees.Interfaces;
 using MicroERP.Application.Features.Employees.Services;
 using MicroERP.Application.Features.Leaves.EmployeeLeaveBalances.Interfaces;
 using MicroERP.Application.Features.Leaves.EmployeeLeaveBalances.Services;
+using MicroERP.Application.Features.Leaves.LeavePolicies.Interfaces;
+using MicroERP.Application.Features.Leaves.LeavePolicies.Services;
 using MicroERP.Application.Features.Leaves.EmployeeLeaves.Interfaces;
 using MicroERP.Application.Features.Leaves.EmployeeLeaves.Services;
 using MicroERP.Application.Features.Leaves.EmployeeSpecialLeaves.Interfaces;
@@ -52,6 +54,11 @@ using MicroERP.Application.Features.Payrolls.Services.Calculators;
 using MicroERP.Application.Features.Positions.Interfaces;
 using MicroERP.Application.Features.Positions.Queries;
 using MicroERP.Application.Features.Positions.Services;
+using MicroERP.Application.Features.WorkforceHistory.Interfaces;
+using MicroERP.Application.Features.WorkforceHistory.Queries;
+using MicroERP.Application.Features.WorkforceHistory.Services;
+using MicroERP.Application.Features.Notifications.Interfaces;
+using MicroERP.Application.Features.Notifications.Services;
 using MicroERP.Application.Features.Ticketing.Interfaces;
 using MicroERP.Application.Features.Ticketing.Services;
 using Microsoft.Extensions.DependencyInjection;
@@ -79,6 +86,8 @@ public static class DependencyInjection
         services.AddScoped<IEmployeeService, EmployeeService>();
         services.AddScoped<IPositionService, PositionService>();
         services.AddScoped<IPositionQueries, PositionQueries>();
+        services.AddScoped<IWorkforceHistoryService, WorkforceHistoryService>();
+        services.AddScoped<IWorkforceHistoryQueries, WorkforceHistoryQueries>();
         services.AddScoped<IEmployeeDocumentService,EmployeeDocumentService>();
         services.AddScoped<IEmployeeDocumentService, EmployeeDocumentService>();
         services.AddScoped<IFileValidationService,FileValidationService>();
@@ -103,15 +112,22 @@ public static class DependencyInjection
         services.AddScoped<IEmployeeSpecialLeaveService,EmployeeSpecialLeaveService>();
         services.AddScoped<IEmployeeLeaveBalanceService,EmployeeLeaveBalanceService>();
         services.AddScoped<ILeaveBalanceGenerator,LeaveBalanceGeneratorService>();
+        services.AddScoped<ILeavePolicyService,LeavePolicyService>();
         services.AddScoped<ILeaveAttachmentService,LeaveAttachmentService>();
         services.AddScoped<IHolidayService, HolidayService>();
         services.AddScoped<ILeaveAttachmentService, LeaveAttachmentService>();
+        services.AddScoped<ISpecialLeaveExcelExportService, SpecialLeaveExcelExportService>();
+        services.AddScoped<ISpecialLeavePdfService, SpecialLeavePdfService>();
+        services.AddScoped<ILeaveBalanceExcelExportService, LeaveBalanceExcelExportService>();
+        services.AddScoped<ILeaveBalancePdfService, LeaveBalancePdfService>();
         #endregion
 
         #region Attendance
 
         services.AddScoped<IAttendanceService,AttendanceService>();
         services.AddScoped<IAttendanceDeviceService, AttendanceDeviceService>();
+        services.AddScoped<IAttendanceLogService, AttendanceLogService>();
+        services.AddScoped<IEmployeeAttendanceDeviceService, EmployeeAttendanceDeviceService>();
         services.AddScoped<IAttendanceLogProcessor, AttendanceLogProcessor>();
         services.AddScoped<IAttendanceTransactionService,AttendanceTransactionService>();
         services.AddScoped<IShiftResolver, ShiftResolver>();
@@ -131,6 +147,7 @@ public static class DependencyInjection
         services.AddScoped<IOvertimeReportQueries, OvertimeReportQueries>();
         services.AddScoped<IOvertimeExcelExportService,OvertimeExcelExportService>();
         services.AddScoped<IEmployeeOvertimePdfService,EmployeeOvertimePdfService>();
+        services.AddScoped<IAttendanceReportExcelExportService, AttendanceReportExcelExportService>();
         services.AddScoped<IWorkScheduleService,WorkScheduleService>();
 #endregion
 
@@ -166,6 +183,13 @@ public static class DependencyInjection
         services.AddScoped<ITicketAttachmentService, TicketAttachmentService>();
         services.AddScoped<ITicketHistoryService, TicketHistoryService>();
         services.AddScoped<ITicketNumberGenerator, TicketNumberGenerator>();
+        #endregion
+
+        #region Notifications
+
+        services.AddScoped<INotificationService, NotificationService>();
+        services.AddScoped<INotificationRecipientResolver, NotificationRecipientResolver>();
+
         #endregion
 
         return services;

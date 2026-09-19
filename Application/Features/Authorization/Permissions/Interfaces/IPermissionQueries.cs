@@ -13,6 +13,7 @@ namespace MicroERP.Application.Features.Authorization.Permissions.Interfaces
             CancellationToken cancellationToken = default);
 
         Task<List<PermissionDto>> GetAllAsync(
+            string? search = null,
             CancellationToken cancellationToken = default);
 
         Task<List<PermissionDto>> GetAvailablePermissionsAsync(

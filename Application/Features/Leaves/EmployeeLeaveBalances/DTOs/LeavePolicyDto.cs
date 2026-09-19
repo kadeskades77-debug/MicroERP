@@ -14,4 +14,13 @@ public class LeavePolicyDto
 
 
     public int MaximumDaysPerYear { get; set; }
+
+
+    public bool AllowNegativeBalance { get; set; }
+
+
+    public int MaxNegativeDays { get; set; }
+
+
+    public bool RequiresBalance { get; set; }
 }

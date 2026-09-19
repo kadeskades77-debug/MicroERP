@@ -59,7 +59,18 @@ public class EvaluationPeriodsController : ControllerBase
         return Ok(result);
     }
 
+   [HttpGet("latest-closed")]
+   [Authorize(
+    Policy = HRPermissions.EmployeeEvaluation.View)]
+   public async Task<ActionResult<Result<EvaluationPeriodDto>>> GetLatestClosed(
+          CancellationToken ct)
 
+   {
+    var result =
+        await _service.GetLatestClosedAsync(ct);
+
+    return Ok(result);
+    }
     // =========================================================
     // Get All
     // =========================================================

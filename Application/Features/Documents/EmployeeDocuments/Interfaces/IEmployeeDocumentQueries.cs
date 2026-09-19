@@ -13,4 +13,7 @@ public interface IEmployeeDocumentQueries
         int employeeId,
         int id,
         CancellationToken cancellationToken = default);
+
+    Task<Result<EmployeeDocumentDashboardDto>> GetDashboardAsync(
+        CancellationToken cancellationToken = default);
 }

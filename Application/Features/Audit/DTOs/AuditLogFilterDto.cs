@@ -8,6 +8,8 @@ public class AuditLogFilterDto
 
     public string? EntityName { get; set; }
 
+    public string? EntityId { get; set; }
+
     public DateTime? FromDate { get; set; }
 
     public DateTime? ToDate { get; set; }

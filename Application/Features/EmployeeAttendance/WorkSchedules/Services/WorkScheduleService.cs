@@ -4,6 +4,7 @@ using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.EmployeeAttendance.WorkSchedules.DTOs;
 using MicroERP.Application.Features.EmployeeAttendance.WorkSchedules.Interfaces;
 using MicroERP.Domin.Entities.EmployeeAttendance;
+using MicroERP.Domin.Entities.Employees;
 using Microsoft.EntityFrameworkCore;
 
 
@@ -152,11 +153,6 @@ public class WorkScheduleService : IWorkScheduleService
 
 
 
-        if (dto.MinimumWorkMinutes.HasValue)
-            schedule.MinimumWorkMinutes = dto.MinimumWorkMinutes.Value;
-
-
-
         await using var transaction =
             await _context.Database.BeginTransactionAsync(
                 cancellationToken);
@@ -208,6 +204,17 @@ public class WorkScheduleService : IWorkScheduleService
         if (schedule == null)
             return Result.Failure(
                 "Work schedule not found.");
+
+
+
+        var hasAssignedEmployees = await _context.Employees
+            .AnyAsync(
+                x => x.WorkScheduleId == id,
+                cancellationToken);
+
+        if (hasAssignedEmployees)
+            return Result.Failure(
+                "Cannot delete work schedule. It is assigned to one or more employees.");
 
 
 

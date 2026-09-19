@@ -18,10 +18,23 @@ namespace MicroERP.Persistence.Queries
         }
 
         public async Task<List<PermissionDto>> GetAllAsync(
+            string? search = null,
             CancellationToken cancellationToken = default)
         {
-            return await _context.Permissions
-                .AsNoTracking()
+            var query =
+                _context.Permissions
+                    .AsNoTracking()
+                    .AsQueryable();
+
+            if (!string.IsNullOrWhiteSpace(search))
+            {
+                var term = search.Trim().ToUpper();
+                query = query.Where(x =>
+                    x.Name.ToUpper().Contains(term) ||
+                    x.Key.ToUpper().Contains(term));
+            }
+
+            return await query
                 .OrderBy(x => x.Key)
                 .Select(x => x.ToDto())
                 .ToListAsync(cancellationToken);

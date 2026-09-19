@@ -17,6 +17,10 @@ public class AttendancePolicyValidator
             .GreaterThanOrEqualTo(0);
 
 
+        RuleFor(x => x.PartialAttendancePenaltyPoints)
+            .GreaterThanOrEqualTo(0);
+
+
         RuleFor(x => x.MissingCheckInPenaltyPoints)
             .GreaterThanOrEqualTo(0);
 
@@ -32,7 +36,15 @@ public class AttendancePolicyValidator
             .GreaterThan(0);
 
 
+        RuleFor(x => x.MinimumWorkMinutes)
+            .GreaterThan(0);
+
+
         RuleFor(x => x.MinimumPerformanceScore)
+            .InclusiveBetween(0, 100);
+
+
+        RuleFor(x => x.MaximumPerformanceScore)
             .InclusiveBetween(0, 100);
     }
 }

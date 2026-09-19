@@ -80,6 +80,17 @@
     public static class EmployeeLeaveBalance
     {
         public const string View = "HR.EmployeeLeaveBalance.View";
+        public const string Create = "HR.EmployeeLeaveBalance.Create";
+        public const string Update = "HR.EmployeeLeaveBalance.Update";
+        public const string Delete = "HR.EmployeeLeaveBalance.Delete";
+    }
+
+    public static class LeavePolicy
+    {
+        public const string View = "HR.LeavePolicy.View";
+        public const string Create = "HR.LeavePolicy.Create";
+        public const string Update = "HR.LeavePolicy.Update";
+        public const string Delete = "HR.LeavePolicy.Delete";
     }
     public static class EmployeeSpecialLeave
     {
@@ -98,6 +109,7 @@
         public const string View = "HR.Attendance.View";
         public const string Create = "HR.Attendance.Create";
         public const string Update = "HR.Attendance.Update";
+        public const string Delete = "HR.Attendance.Delete";
         public const string Export = "HR.Attendance.Export";
         public const string CheckIn = "HR.Attendance.CheckIn";
         public const string CheckOut = "HR.Attendance.CheckOut";

@@ -23,7 +23,8 @@ public class EmployeeQueries : IEmployeeQueries
         IQueryable<Employee> query =
             _context.Employees
                 .Include(x => x.User)
-                .Include(x => x.Department);
+                .Include(x => x.Department)
+                .Include(x => x.WorkSchedule);
 
         if (!string.IsNullOrWhiteSpace(filter?.Search))
         {
@@ -58,6 +59,11 @@ public class EmployeeQueries : IEmployeeQueries
             };
         }
 
+        if (filter?.WorkScheduleId.HasValue == true)
+        {
+            query = query.Where(x => x.WorkScheduleId == filter.WorkScheduleId);
+        }
+
         var employees = await query.ToListAsync();
 
         return employees
@@ -71,6 +77,7 @@ public class EmployeeQueries : IEmployeeQueries
             .IgnoreQueryFilters()
             .Include(x => x.User)
             .Include(x => x.Department)
+            .Include(x => x.WorkSchedule)
             .Where(x => x.IsDeleted)
             .ToListAsync();
 
@@ -83,6 +90,7 @@ public class EmployeeQueries : IEmployeeQueries
     {
         return await _context.Employees
             .Include(x => x.User)
+            .Include(x => x.WorkSchedule)
             .FirstOrDefaultAsync(
                 x => x.Id == id);
     }

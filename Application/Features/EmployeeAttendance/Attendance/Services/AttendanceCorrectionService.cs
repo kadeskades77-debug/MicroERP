@@ -214,6 +214,7 @@ public class AttendanceCorrectionService
 
         await _calculator.CalculateAsync(
             attendance,
+            null,
             cancellationToken);
         await _auditService.LogAsync(
     "AttendanceCorrection.Approve",

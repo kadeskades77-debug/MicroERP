@@ -31,15 +31,34 @@ public class UpdateWorkScheduleDtoValidator
         RuleFor(x => x.SecondShiftEnd)
             .Must((dto, end) =>
             {
-                if (!dto.SecondShiftStart.HasValue ||
+                if (!dto.SecondShiftStart.HasValue &&
                     !end.HasValue)
                     return true;
 
-                return end.Value >
-                       dto.SecondShiftStart.Value;
+                if (dto.SecondShiftStart.HasValue &&
+                    end.HasValue)
+                    return end.Value >
+                           dto.SecondShiftStart.Value;
+
+                return false;
             })
             .WithMessage(
-                "Second shift end must be later than start.");
+                "Second shift start and end must both be provided.");
+
+        RuleFor(x => x.SecondShiftStart)
+            .Must((dto, start) =>
+            {
+                if (!start.HasValue ||
+                    !dto.SecondShiftEnd.HasValue)
+                    return true;
+
+                var firstEnd =
+                    dto.FirstShiftEnd ?? TimeOnly.MinValue;
+
+                return start.Value >= firstEnd;
+            })
+            .WithMessage(
+                "Second shift must start at or after first shift end.");
 
 
 

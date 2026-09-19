@@ -1,4 +1,6 @@
 ﻿using Micro_ERP.Controllers;
+using MicroERP.Application.Common.Interfaces;
+using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.Employees.DTOs;
 using MicroERP.Application.Features.Employees.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -13,11 +15,14 @@ namespace Micro_ERP.Controllers.EmployeeControllers;
 public class EmployeeController : BaseApiController
 {
     private readonly IEmployeeService _employeeService;
+    private readonly ICurrentUserService _currentUser;
 
     public EmployeeController(
-        IEmployeeService employeeService)
+        IEmployeeService employeeService,
+        ICurrentUserService currentUser)
     {
         _employeeService = employeeService;
+        _currentUser = currentUser;
     }
 
 
@@ -258,6 +263,53 @@ public class EmployeeController : BaseApiController
         return HandleResult(result);
     }
 
+
+    // =========================================================
+    // Unassign Work Schedule From Employee
+    // =========================================================
+
+    [HttpDelete("{id:int}/work-schedule")]
+    [Authorize(Policy = HRPermissions.Employee.Update)]
+    public async Task<IActionResult> UnassignWorkSchedule(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        var result =
+            await _employeeService
+                .UnassignWorkScheduleAsync(
+                    id,
+                    cancellationToken);
+
+        return HandleResult(result);
+    }
+
+
+    // =========================================================
+    // Get Current User's Employee Profile
+    // =========================================================
+
+    [HttpGet("me")]
+    [Authorize(Policy = HRPermissions.Employee.View)]
+    public async Task<IActionResult> GetMe(
+        CancellationToken cancellationToken)
+    {
+        var userId = _currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId))
+            return Unauthorized();
+
+        var employees = await _employeeService.GetAllAsync();
+
+        if (!employees.Success || employees.Data == null)
+            return HandleResult(employees);
+
+        var employee = employees.Data.FirstOrDefault(
+            e => e.UserId == userId);
+
+        if (employee == null)
+            return NotFound("Employee profile not found for current user.");
+
+        return Ok(Result<EmployeeListDto>.Succeeded(employee));
+    }
 
     // =========================================================
     // Employee Lookup

@@ -1,4 +1,5 @@
-﻿using MicroERP.Application.Authorization.Permissions;
+﻿using MicroERP.Application.Authorization.Interfaces;
+using MicroERP.Application.Authorization.Permissions;
 using MicroERP.Application.Features.Authorization.UserPermissions.DTOs;
 using MicroERP.Application.Features.Authorization.UserPermissions.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -13,11 +14,14 @@ namespace Micro_ERP.Controllers.Auth;
 public class UserPermissionController : BaseApiController
 {
     private readonly IUserPermissionAssignmentService _service;
+    private readonly IAuthorizationManager _authorizationManager;
 
     public UserPermissionController(
-        IUserPermissionAssignmentService service)
+        IUserPermissionAssignmentService service,
+        IAuthorizationManager authorizationManager)
     {
         _service = service;
+        _authorizationManager = authorizationManager;
     }
 
     [HttpGet("{userId}")]
@@ -28,6 +32,18 @@ public class UserPermissionController : BaseApiController
     {
         return HandleResult(
             await _service.GetUserPermissionGroupsAsync(
+                userId,
+                cancellationToken));
+    }
+
+    [HttpGet("{userId}/effective")]
+    [Authorize(Policy = IdentityPermissions.User.View)]
+    public async Task<IActionResult> GetEffectivePermissions(
+        string userId,
+        CancellationToken cancellationToken)
+    {
+        return HandleResult(
+            await _authorizationManager.GetEffectivePermissionsDetailsAsync(
                 userId,
                 cancellationToken));
     }

@@ -1,4 +1,4 @@
-﻿using MicroERP.Application.Authorization.Interfaces;
+using MicroERP.Application.Authorization.Interfaces;
 using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.Audit.Interfaces;
@@ -9,10 +9,11 @@ using MicroERP.Domain.Identity;
 using MicroERP.Domin.Identity;
 using MicroERP.Infrastructure.Identity;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 namespace MicroERP.Infrastructure.Services;
 
-public class dentityService : IdentityService
+public class IdentityService : MicroERP.Application.Features.Authorization.Auth.Interfaces.IdentityService
 {
     private readonly UserManager<ApplicationUser> _userManager;
     private readonly IJwtService _jwtService;
@@ -22,7 +23,7 @@ public class dentityService : IdentityService
     private readonly IAuthorizationManager _authorizationManager;
     private readonly IAuditService _auditService;
     private readonly IApplicationDbContext _context;
-    public dentityService(UserManager<ApplicationUser> userManager, IJwtService jwtService, RoleManager<ApplicationRole> roleManager, ICredentialGenerator credentialGenerator, SignInManager<ApplicationUser> signInManager, IAuthorizationManager authorizationManager, IAuditService auditService, IApplicationDbContext context)
+    public IdentityService(UserManager<ApplicationUser> userManager, IJwtService jwtService, RoleManager<ApplicationRole> roleManager, ICredentialGenerator credentialGenerator, SignInManager<ApplicationUser> signInManager, IAuthorizationManager authorizationManager, IAuditService auditService, IApplicationDbContext context)
     {
         _userManager = userManager;
         _jwtService = jwtService;
@@ -339,6 +340,12 @@ public class dentityService : IdentityService
                     result.Errors.Select(x => x.Description)));
         }
 
+        await _auditService.LogAsync(
+            AuditActions.ChangePassword,
+            nameof(ApplicationUser),
+            user.Id);
+        await _context.SaveChangesAsync();
+
         return Result.Succeeded("Password changed successfully.");
     }
     public async Task<Result<ResetPasswordResultDto>> ResetPasswordAsync(string userId)
@@ -376,38 +383,29 @@ public class dentityService : IdentityService
             "Password reset successfully.");
 
     }
-    public async Task<Result> ChangeEmailAsync(ChangeEmailDto dto)
+    
+public async Task<Result> ChangeEmailAsync(ChangeEmailDto dto)
+{
+    var user = await _userManager.FindByIdAsync(dto.UserId);
+
+    if (user is null)
+        return Result.Failure("User not found.");
+
+    user.Email = dto.Email.Trim().ToLower();
+
+    var result = await _userManager.UpdateAsync(user);
+
+    if (!result.Succeeded)
     {
-        var user = await _userManager.FindByIdAsync(dto.UserId);
-
-        if (user is null)
-            return Result.Failure("User not found.");
-
-        user.Email = dto.Email.Trim().ToLower();
-        var oldEmail = user.Email;
-        var result = await _userManager.UpdateAsync(user);
-
-        if (!result.Succeeded)
-        {
-            return Result.Failure(
-                string.Join(", ",
-                    result.Errors.Select(x => x.Description)));
-        }
-         await _auditService.LogAsync(
-             AuditActions.ChangeEmail,
-             nameof(ApplicationUser),
-             user.Id,
-             new
-             {
-                 Email = oldEmail
-             },
-             new
-             {
-                 Email = user.Email
-             });
-        await _context.SaveChangesAsync();
-        return Result.Succeeded("Email changed successfully.");
+        return Result.Failure(
+            string.Join(", ",
+                result.Errors.Select(x => x.Description)));
     }
+
+    return Result.Succeeded("Email changed successfully.");
+}
+
+
     public async Task<Result> LockUserAsync(string userId)
     {
         var user = await _userManager.FindByIdAsync(userId);
@@ -482,5 +480,226 @@ public class dentityService : IdentityService
         }
 
         return userName;
+    }
+
+
+    //================ GET USERS =================
+
+    public async Task<Result<PagedResult<UserListDto>>> GetUsersAsync(
+        string? search,
+        bool? isActive,
+        int pageNumber,
+        int pageSize,
+        CancellationToken cancellationToken = default)
+    {
+        var query = _userManager.Users
+            .AsNoTracking()
+            .AsQueryable();
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            var term = search.Trim().ToLower();
+            query = query.Where(x =>
+                x.Email!.ToLower().Contains(term) ||
+                x.UserName!.ToLower().Contains(term) ||
+                x.FullName.ToLower().Contains(term));
+        }
+
+        if (isActive.HasValue)
+        {
+            query = query.Where(x => x.IsActive == isActive.Value);
+        }
+
+        var totalCount = await query.CountAsync(cancellationToken);
+
+        var users = await query
+            .OrderBy(x => x.FullName)
+            .Skip((pageNumber - 1) * pageSize)
+            .Take(pageSize)
+            .Select(x => new UserListDto
+            {
+                Id = x.Id,
+                UserName = x.UserName!,
+                Email = x.Email!,
+                FullName = x.FullName,
+                IsActive = x.IsActive,
+                IsLockedOut = x.LockoutEnd != null &&
+                    x.LockoutEnd > DateTimeOffset.UtcNow,
+                EmployeeId = x.Employee != null ? x.Employee.Id : (int?)null,
+                EmployeeName = x.Employee != null
+                    ? x.FullName
+                    : null
+            })
+            .ToListAsync(cancellationToken);
+
+        return Result<PagedResult<UserListDto>>
+            .Succeeded(new PagedResult<UserListDto>(
+                users, totalCount, pageNumber, pageSize));
+    }
+
+
+    //================ GET USER BY ID =================
+
+    public async Task<Result<UserDetailDto>> GetUserByIdAsync(
+        string userId,
+        CancellationToken cancellationToken = default)
+    {
+        var user = await _userManager.FindByIdAsync(userId);
+
+        if (user is null)
+            return Result<UserDetailDto>.Failure("User not found.");
+
+        var roles = await _userManager.GetRolesAsync(user);
+
+        var permissionGroupKeys = await _context
+            .UserPermissionAssignments
+            .Where(x => x.UserId == userId)
+            .Select(x => x.PermissionGroup.Key)
+            .ToListAsync(cancellationToken);
+
+        int? employeeId = null;
+        string? employeeName = null;
+
+        if (user.Employee != null)
+        {
+            employeeId = user.Employee.Id;
+            employeeName = user.FullName;
+        }
+
+        var detail = new UserDetailDto
+        {
+            Id = user.Id,
+            UserName = user.UserName!,
+            Email = user.Email!,
+            FullName = user.FullName,
+            IsActive = user.IsActive,
+            IsLockedOut = user.LockoutEnd != null &&
+                user.LockoutEnd > DateTimeOffset.UtcNow,
+            EmployeeId = employeeId,
+            EmployeeName = employeeName,
+            Roles = roles.ToList(),
+            DirectPermissionGroupKeys = permissionGroupKeys
+        };
+
+        return Result<UserDetailDto>.Succeeded(detail);
+    }
+
+
+    //================ CREATE USER =================
+
+    public async Task<Result<CreateUserResultDto>> CreateUserAsync(
+        CreateUserDto dto,
+        CancellationToken cancellationToken = default)
+    {
+        var emailExists = await _userManager.FindByEmailAsync(
+            dto.Email.Trim().ToLower());
+
+        if (emailExists != null)
+            return Result<CreateUserResultDto>.Failure(
+                "Email already exists.");
+
+        var user = new ApplicationUser
+        {
+            FullName = dto.FullName.Trim(),
+            Email = dto.Email.Trim().ToLower(),
+            UserName = dto.Email.Trim().ToLower(),
+            IsActive = true
+        };
+
+        var result = await _userManager.CreateAsync(
+            user,
+            dto.Password);
+
+        if (!result.Succeeded)
+        {
+            return Result<CreateUserResultDto>.Failure(
+                string.Join(", ",
+                    result.Errors.Select(x => x.Description)));
+        }
+
+        await _auditService.LogAsync(
+            AuditActions.Create,
+            nameof(ApplicationUser),
+            user.Id,
+            null,
+            new
+            {
+                user.UserName,
+                user.Email,
+                user.FullName
+            },
+            cancellationToken);
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        return Result<CreateUserResultDto>.Succeeded(
+            new CreateUserResultDto
+            {
+                UserId = user.Id,
+                UserName = user.UserName!,
+                Email = user.Email!,
+                Password = dto.Password
+            },
+            "User created successfully.");
+    }
+
+
+    //================ UPDATE USER =================
+
+    public async Task<Result> UpdateUserAsync(
+        string userId,
+        UpdateUserDto dto,
+        CancellationToken cancellationToken = default)
+    {
+        var user = await _userManager.FindByIdAsync(userId);
+
+        if (user is null)
+            return Result.Failure("User not found.");
+
+        var email = dto.Email.Trim().ToLower();
+
+        if (!string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase))
+        {
+            var emailTaken = await _userManager.FindByEmailAsync(email);
+            if (emailTaken != null && emailTaken.Id != userId)
+                return Result.Failure("Email already exists.");
+        }
+
+        var oldFullName = user.FullName;
+        var oldEmail = user.Email;
+
+        user.FullName = dto.FullName.Trim();
+        user.Email = email;
+        user.UserName = email;
+
+        var result = await _userManager.UpdateAsync(user);
+
+        if (!result.Succeeded)
+        {
+            return Result.Failure(
+                string.Join(", ",
+                    result.Errors.Select(x => x.Description)));
+        }
+
+        await _auditService.LogAsync(
+            AuditActions.Update,
+            nameof(ApplicationUser),
+            user.Id,
+            new
+            {
+                FullName = oldFullName,
+                Email = oldEmail
+            },
+            new
+            {
+                FullName = user.FullName,
+                Email = user.Email
+            },
+            cancellationToken);
+
+        await _authorizationManager
+            .ClearUserPermissionsCacheAsync(userId);
+
+        return Result.Succeeded("User updated successfully.");
     }
 }

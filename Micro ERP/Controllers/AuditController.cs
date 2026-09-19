@@ -50,4 +50,24 @@ public class AuditController : ControllerBase
 
         return Ok(result);
     }
+
+
+    //================ GET BY EMPLOYEE ID =================
+
+    [HttpGet("employee/{employeeId:int}")]
+    [Authorize(Policy = AuditPermissions.Audit.View)]
+    public async Task<IActionResult> GetByEmployeeId(
+        int employeeId,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 20)
+    {
+        var result =
+            await _auditService.GetByEmployeeIdAsync(
+                employeeId, pageNumber, pageSize);
+
+        if (!result.Success)
+            return NotFound(result);
+
+        return Ok(result);
+    }
 }

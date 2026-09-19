@@ -7,6 +7,7 @@ namespace MicroERP.Application.Features.Authorization.PermissionGroups.Interface
 public interface IPermissionGroupService
 {
     Task<Result<List<PermissionGroupDto>>> GetAllAsync(
+        string? search = null,
         CancellationToken cancellationToken = default);
 
     Task<Result<PermissionGroupDto>> GetByIdAsync(

@@ -20,6 +20,8 @@ namespace MicroERP.Application.Features.Employees.Interfaces
         CancellationToken cancellationToken = default);
         Task<Result> AssignWorkScheduleToDepartmentAsync(int departmentId, int workScheduleId,
         CancellationToken cancellationToken = default);
+        Task<Result> UnassignWorkScheduleAsync(int employeeId,
+        CancellationToken cancellationToken = default);
         Task<Result> DeleteAsync(int id,CancellationToken cancellationToken = default);
         Task<Result> RestoreAsync(int id,CancellationToken cancellationToken = default);
         Task<Result> ChangeStatusAsync(int id,ChangeEmployeeStatusDto dto,CancellationToken cancellationToken = default);

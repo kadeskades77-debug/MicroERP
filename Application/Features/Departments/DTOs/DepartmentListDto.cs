@@ -13,5 +13,7 @@
         public string? ManagerName { get; set; }
 
         public bool IsActive { get; set; }
+
+        public int EmployeeCount { get; set; }
     }
 }
