@@ -1,10 +1,11 @@
 using AutoMapper;
-using DocumentFormat.OpenXml.ExtendedProperties;
 using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.Audit.Interfaces;
 using MicroERP.Application.Features.EmployeeAttendance.Attendance.Interfaces;
 using MicroERP.Application.Features.EmployeeEvaluations.Interfaces;
+using MicroERP.Application.Features.Notifications.DTOs;
+using MicroERP.Application.Features.Notifications.Interfaces;
 using MicroERP.Domin.Entities.EmployeeEvaluations;
 using MicroERP.Domin.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -19,7 +20,8 @@ public class EmployeeEvaluationService : IEmployeeEvaluationService
     private readonly IMapper _mapper;
     private readonly ICurrentUserService _currentUser;
     private readonly IAttendancePerformanceQueries _attendancePerformanceQueries;
-    public EmployeeEvaluationService(IApplicationDbContext context, IAuditService auditService, IMapper mapper, ICurrentUserService currentUser, IAttendancePerformanceQueries attendancePerformanceQueries, IEvaluationCalculationService evaluationCalculationService)
+    private readonly INotificationService _notificationService;
+    public EmployeeEvaluationService(IApplicationDbContext context, IAuditService auditService, IMapper mapper, ICurrentUserService currentUser, IAttendancePerformanceQueries attendancePerformanceQueries, IEvaluationCalculationService evaluationCalculationService, INotificationService notificationService)
     {
         _context = context;
         _auditService = auditService;
@@ -27,6 +29,7 @@ public class EmployeeEvaluationService : IEmployeeEvaluationService
         _currentUser = currentUser;
         _attendancePerformanceQueries = attendancePerformanceQueries;
         _evaluationCalculationService = evaluationCalculationService;
+        _notificationService = notificationService;
     }
 
 
@@ -419,6 +422,271 @@ public class EmployeeEvaluationService : IEmployeeEvaluationService
 
         return Result<EmployeeEvaluationDto>.Succeeded(
             _mapper.Map<EmployeeEvaluationDto>(result));
+    }
+
+
+    public async Task<Result<BulkCreateEmployeeEvaluationResultDto>> BulkCreateAsync(
+      BulkCreateEmployeeEvaluationDto dto,
+      CancellationToken ct = default)
+    {
+        // =========================================================
+        // Validation
+        // =========================================================
+
+        if (dto == null)
+        {
+            return Result<BulkCreateEmployeeEvaluationResultDto>.Failure(
+                "Bulk create data is required.");
+        }
+
+        if (dto.EmployeeIds == null || dto.EmployeeIds.Count == 0)
+        {
+            return Result<BulkCreateEmployeeEvaluationResultDto>.Failure(
+                "At least one employee is required.");
+        }
+
+
+        // =========================================================
+        // Current Evaluator
+        // =========================================================
+
+        var evaluatorId = _currentUser.UserId;
+
+        if (string.IsNullOrWhiteSpace(evaluatorId))
+        {
+            return Result<BulkCreateEmployeeEvaluationResultDto>.Failure(
+                "Authenticated evaluator not found.");
+        }
+
+
+        // =========================================================
+        // Evaluation Period
+        // =========================================================
+
+        var period =
+            await _context.EvaluationPeriods
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    x => x.Id == dto.PeriodId,
+                    ct);
+
+        if (period == null)
+        {
+            return Result<BulkCreateEmployeeEvaluationResultDto>.Failure(
+                "Evaluation period not found.");
+        }
+
+        if (period.Status != EvaluationPeriodStatus.Open)
+        {
+            return Result<BulkCreateEmployeeEvaluationResultDto>.Failure(
+                "Evaluation period is not open.");
+        }
+
+
+        // =========================================================
+        // Evaluation Template
+        // =========================================================
+
+        var template =
+            await _context.EvaluationTemplates
+                .AsNoTracking()
+                .Include(x => x.Criteria)
+                .FirstOrDefaultAsync(
+                    x => x.Id == dto.TemplateId,
+                    ct);
+
+        if (template == null)
+        {
+            return Result<BulkCreateEmployeeEvaluationResultDto>.Failure(
+                "Evaluation template not found.");
+        }
+
+        if (!template.IsActive)
+        {
+            return Result<BulkCreateEmployeeEvaluationResultDto>.Failure(
+                "Evaluation template is not active.");
+        }
+
+
+        // =========================================================
+        // Validate Employees
+        // =========================================================
+
+        var distinctEmployeeIds =
+            dto.EmployeeIds
+                .Distinct()
+                .ToList();
+
+        var employees =
+            await _context.Employees
+                .AsNoTracking()
+                .Include(x => x.User)
+                .Where(x => distinctEmployeeIds.Contains(x.Id))
+                .ToListAsync(ct);
+
+        var foundEmployeeIds =
+            employees.Select(x => x.Id).ToHashSet();
+
+
+        // =========================================================
+        // Check Existing Evaluations
+        // =========================================================
+
+        var existingEvaluationEmployeeIds =
+            await _context.EmployeeEvaluations
+                .AsNoTracking()
+                .Where(x =>
+                    x.PeriodId == dto.PeriodId &&
+                    distinctEmployeeIds.Contains(x.EmployeeId))
+                .Select(x => x.EmployeeId)
+                .ToListAsync(ct);
+
+        var existingEmployeeIdsSet =
+            existingEvaluationEmployeeIds.ToHashSet();
+
+
+        // =========================================================
+        // Build Results
+        // =========================================================
+
+        var createdItems =
+            new List<BulkCreateEmployeeEvaluationItemResultDto>();
+
+        var skippedItems =
+            new List<BulkCreateEmployeeEvaluationItemResultDto>();
+
+
+        // =========================================================
+        // Create Evaluations
+        // =========================================================
+
+        foreach (var employeeId in distinctEmployeeIds)
+        {
+            // --- Employee not found ---
+            if (!foundEmployeeIds.Contains(employeeId))
+            {
+                skippedItems.Add(
+                    new BulkCreateEmployeeEvaluationItemResultDto
+                    {
+                        EmployeeId = employeeId,
+                        EmployeeName = $"Employee #{employeeId}",
+                        Reason = "Employee not found."
+                    });
+
+                continue;
+            }
+
+            // --- Duplicate evaluation ---
+            if (existingEmployeeIdsSet.Contains(employeeId))
+            {
+                var emp = employees.First(x => x.Id == employeeId);
+
+                skippedItems.Add(
+                    new BulkCreateEmployeeEvaluationItemResultDto
+                    {
+                        EmployeeId = employeeId,
+                        EmployeeName = emp.User.FullName,
+                        Reason = "An evaluation already exists for this employee in this period."
+                    });
+
+                continue;
+            }
+
+            // --- Create evaluation ---
+            var evaluation =
+                new EmployeeEvaluation
+                {
+                    EmployeeId = employeeId,
+                    EvaluatorId = evaluatorId,
+                    PeriodId = dto.PeriodId,
+                    TemplateId = dto.TemplateId,
+                    TotalScore = 0,
+                    FinalRate = FinalRate.Poor,
+                    Status = EmployeeEvaluationStatus.Draft
+                };
+
+            _context.EmployeeEvaluations.Add(evaluation);
+
+            var empName =
+                employees.First(x => x.Id == employeeId).User.FullName;
+
+            createdItems.Add(
+                new BulkCreateEmployeeEvaluationItemResultDto
+                {
+                    EmployeeId = employeeId,
+                    EmployeeName = empName,
+                    EvaluationId = null,
+                    Reason = "Evaluation created."
+                });
+        }
+
+
+        // =========================================================
+        // Save
+        // =========================================================
+
+        if (createdItems.Count > 0)
+        {
+            await _context.SaveChangesAsync(ct);
+
+            // --- Update evaluation IDs after save ---
+            foreach (var item in createdItems)
+            {
+                var evaluation =
+                    await _context.EmployeeEvaluations
+                        .FirstOrDefaultAsync(x =>
+                            x.EmployeeId == item.EmployeeId &&
+                            x.PeriodId == dto.PeriodId &&
+                            x.TemplateId == dto.TemplateId &&
+                            x.EvaluatorId == evaluatorId,
+                        ct);
+
+                if (evaluation != null)
+                {
+                    item.EvaluationId = evaluation.Id;
+                }
+            }
+
+            // --- Audit ---
+            await _auditService.LogAsync(
+                "BulkCreate",
+                "EmployeeEvaluation",
+                dto.PeriodId.ToString(),
+                null,
+                new
+                {
+                    dto.PeriodId,
+                    dto.TemplateId,
+                    CreatedCount = createdItems.Count,
+                    SkippedCount = skippedItems.Count,
+                    EmployeeIds = createdItems
+                        .Select(x => x.EmployeeId)
+                        .ToList()
+                });
+        }
+
+
+        // =========================================================
+        // Return
+        // =========================================================
+
+        var resultDto =
+            new BulkCreateEmployeeEvaluationResultDto
+            {
+                PeriodId = dto.PeriodId,
+                PeriodName = period.Name,
+                TemplateId = dto.TemplateId,
+                TemplateName = template.Name,
+                TotalRequested = distinctEmployeeIds.Count,
+                CreatedCount = createdItems.Count,
+                SkippedCount = skippedItems.Count,
+                Created = createdItems,
+                Skipped = skippedItems
+            };
+
+        return Result<BulkCreateEmployeeEvaluationResultDto>.Succeeded(
+            resultDto,
+            $"{createdItems.Count} evaluation(s) created, {skippedItems.Count} skipped.");
     }
 
 
@@ -943,6 +1211,39 @@ public class EmployeeEvaluationService : IEmployeeEvaluationService
 
 
         // =========================================================
+        // Notifications
+        // =========================================================
+
+        try
+        {
+            var employee = await _context.Employees
+                .Include(x => x.User)
+                .FirstOrDefaultAsync(
+                    x => x.Id == evaluation.EmployeeId, ct);
+
+            if (employee is not null)
+            {
+                await _notificationService.CreateAsync(
+                    new CreateNotificationDto
+                    {
+                        RecipientUserId = employee.UserId,
+                        Title = "Evaluation Submitted",
+                        Message = $"Your evaluation for period \"{evaluation.Period.Name}\" has been submitted and is pending approval.",
+                        Type = NotificationType.Info,
+                        Priority = NotificationPriority.Normal,
+                        Module = "Evaluation",
+                        EntityType = "EmployeeEvaluation",
+                        EntityId = evaluation.Id
+                    }, ct);
+            }
+        }
+        catch
+        {
+            // Notification failure must not affect the Evaluation operation.
+        }
+
+
+        // =========================================================
         // Return
         // =========================================================
 
@@ -973,6 +1274,7 @@ public class EmployeeEvaluationService : IEmployeeEvaluationService
 
         var evaluation =
             await _context.EmployeeEvaluations
+                .Include(x => x.Period)
                 .FirstOrDefaultAsync(
                     x => x.Id == id,
                     ct);
@@ -1064,6 +1366,39 @@ public class EmployeeEvaluationService : IEmployeeEvaluationService
 
 
         // =========================================================
+        // Notifications
+        // =========================================================
+
+        try
+        {
+            var employee = await _context.Employees
+                .Include(x => x.User)
+                .FirstOrDefaultAsync(
+                    x => x.Id == evaluation.EmployeeId, ct);
+
+            if (employee is not null)
+            {
+                await _notificationService.CreateAsync(
+                    new CreateNotificationDto
+                    {
+                        RecipientUserId = employee.UserId,
+                        Title = "Evaluation Approved",
+                        Message = $"Your evaluation for period \"{evaluation.Period!.Name}\" has been approved.",
+                        Type = NotificationType.Success,
+                        Priority = NotificationPriority.Normal,
+                        Module = "Evaluation",
+                        EntityType = "EmployeeEvaluation",
+                        EntityId = evaluation.Id
+                    }, ct);
+            }
+        }
+        catch
+        {
+            // Notification failure must not affect the Evaluation operation.
+        }
+
+
+        // =========================================================
         // Return
         // =========================================================
 
@@ -1105,6 +1440,7 @@ public class EmployeeEvaluationService : IEmployeeEvaluationService
 
         var evaluation =
             await _context.EmployeeEvaluations
+                .Include(x => x.Period)
                 .FirstOrDefaultAsync(
                     x => x.Id == id,
                     ct);
@@ -1191,6 +1527,39 @@ public class EmployeeEvaluationService : IEmployeeEvaluationService
             evaluation.Id.ToString(),
             oldValues,
             newValues);
+
+
+        // =========================================================
+        // Notifications
+        // =========================================================
+
+        try
+        {
+            var employee = await _context.Employees
+                .Include(x => x.User)
+                .FirstOrDefaultAsync(
+                    x => x.Id == evaluation.EmployeeId, ct);
+
+            if (employee is not null)
+            {
+                await _notificationService.CreateAsync(
+                    new CreateNotificationDto
+                    {
+                        RecipientUserId = employee.UserId,
+                        Title = "Evaluation Rejected",
+                        Message = $"Your evaluation for period \"{evaluation.Period!.Name}\" has been rejected. Reason: {reason!.Trim()}",
+                        Type = NotificationType.Warning,
+                        Priority = NotificationPriority.Normal,
+                        Module = "Evaluation",
+                        EntityType = "EmployeeEvaluation",
+                        EntityId = evaluation.Id
+                    }, ct);
+            }
+        }
+        catch
+        {
+            // Notification failure must not affect the Evaluation operation.
+        }
 
 
         // =========================================================
@@ -1316,65 +1685,24 @@ public class EmployeeEvaluationService : IEmployeeEvaluationService
             "Employee evaluation has been deleted successfully.");
     }
 
-    private string GetEvaluationMessage(
-    string criterionName,
-    decimal score)
+    private static string GetEvaluationMessage(
+        string criterionName,
+        decimal score)
     {
         if (score < 0 || score > 100)
             throw new ArgumentOutOfRangeException(
                 nameof(score),
                 "Score must be between 0 and 100.");
 
-        return criterionName switch
+        var quality = score switch
         {
-            "Quality of Work" => score switch
-            {
-                < 60 => "Poor quality of work.",
-                < 70 => "Acceptable quality of work.",
-                < 80 => "Good quality of work.",
-                < 90 => "Very good quality of work.",
-                _ => "Excellent quality of work."
-            },
-
-            "Commitment and Discipline" => score switch
-            {
-                < 60 => "Poor commitment and discipline.",
-                < 70 => "Acceptable commitment and discipline.",
-                < 80 => "Good commitment and discipline.",
-                < 90 => "Very good commitment and discipline.",
-                _ => "Excellent commitment and discipline."
-            },
-
-            "Productivity" => score switch
-            {
-                < 60 => "Poor productivity.",
-                < 70 => "Acceptable productivity.",
-                < 80 => "Good productivity.",
-                < 90 => "Very good productivity.",
-                _ => "Excellent productivity."
-            },
-
-            "Teamwork and Cooperation" => score switch
-            {
-                < 60 => "Poor teamwork and cooperation.",
-                < 70 => "Acceptable teamwork and cooperation.",
-                < 80 => "Good teamwork and cooperation.",
-                < 90 => "Very good teamwork and cooperation.",
-                _ => "Excellent teamwork and cooperation."
-            },
-
-            "Initiative and Responsibility" => score switch
-            {
-                < 60 => "Poor initiative and responsibility.",
-                < 70 => "Acceptable initiative and responsibility.",
-                < 80 => "Good initiative and responsibility.",
-                < 90 => "Very good initiative and responsibility.",
-                _ => "Excellent initiative and responsibility."
-            },
-
-            _ => throw new ArgumentException(
-                $"Unknown evaluation criterion: {criterionName}",
-                nameof(criterionName))
+            < 60 => "Poor",
+            < 70 => "Acceptable",
+            < 80 => "Good",
+            < 90 => "Very good",
+            _ => "Excellent"
         };
+
+        return $"{quality} {criterionName}.";
     }
 }

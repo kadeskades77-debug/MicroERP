@@ -102,6 +102,7 @@ public static class DependencyInjection
         services.AddScoped<IEmployeeEvaluationService,EmployeeEvaluationService>();
         services.AddScoped<IEmployeeEvaluationExcelExportService,EmployeeEvaluationExcelExportService>();
         services.AddScoped<IEmployeeEvaluationQueries,EmployeeEvaluationQueries>();
+        services.AddScoped<IEmployeeSelfEvaluationService,EmployeeSelfEvaluationService>();
         #endregion
 
 

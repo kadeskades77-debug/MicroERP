@@ -40,6 +40,26 @@ public class EmployeeEvaluationsController : ControllerBase
 
 
     // =========================================================
+    // Bulk Create
+    // =========================================================
+
+    [HttpPost("bulk")]
+    [Authorize(
+        Policy = HRPermissions.EmployeeEvaluation.Create)]
+    public async Task<ActionResult<Result<BulkCreateEmployeeEvaluationResultDto>>> BulkCreate(
+        BulkCreateEmployeeEvaluationDto dto,
+        CancellationToken ct)
+    {
+        var result =
+            await _service.BulkCreateAsync(
+                dto,
+                ct);
+
+        return Ok(result);
+    }
+
+
+    // =========================================================
     // Update
     // =========================================================
 
@@ -110,13 +130,13 @@ public class EmployeeEvaluationsController : ControllerBase
         Policy = HRPermissions.EmployeeEvaluationApproval.Reject)]
     public async Task<ActionResult<Result<bool>>> Reject(
         int id,
-        [FromQuery] string? reason,
+        [FromBody] RejectEmployeeEvaluationDto dto,
         CancellationToken ct)
     {
         var result =
             await _service.RejectAsync(
                 id,
-                reason,
+                dto.Reason,
                 ct);
 
         return Ok(result);

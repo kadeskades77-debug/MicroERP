@@ -116,4 +116,44 @@ public class EvaluationTemplatesController : ControllerBase
 
         return Ok(result);
     }
+
+
+    // =========================================================
+    // Activate
+    // =========================================================
+
+    [HttpPut("{id:int}/activate")]
+    [Authorize(
+        Policy = HRPermissions.EmployeeEvaluation.Update)]
+    public async Task<ActionResult<Result>> Activate(
+        int id,
+        CancellationToken ct)
+    {
+        var result =
+            await _service.ActivateAsync(
+                id,
+                ct);
+
+        return Ok(result);
+    }
+
+
+    // =========================================================
+    // Deactivate
+    // =========================================================
+
+    [HttpPut("{id:int}/deactivate")]
+    [Authorize(
+        Policy = HRPermissions.EmployeeEvaluation.Update)]
+    public async Task<ActionResult<Result>> Deactivate(
+        int id,
+        CancellationToken ct)
+    {
+        var result =
+            await _service.DeactivateAsync(
+                id,
+                ct);
+
+        return Ok(result);
+    }
 }

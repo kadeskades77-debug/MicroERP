@@ -2,7 +2,7 @@ using MicroERP.Domin.Entities.Notifications;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
-namespace MicroERP.Persistence.Configurations.EmployeeEvaluationConfigurations
+namespace MicroERP.Persistence.Configurations.Notifications
 {
     public class NotificationConfiguration
         : IEntityTypeConfiguration<Notification>

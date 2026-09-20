@@ -1,6 +1,5 @@
 ﻿public static class HRPermissions
 {
-   
         // =========================================================
         // Employee
         // =========================================================
@@ -124,6 +123,11 @@
         public const string Approve = "HR.AttendanceCorrectionApproval.Approve";
         public const string Reject = "HR.AttendanceCorrectionApproval.Reject";
     }
+    public static class AttendancePerformance
+    {
+        public const string View = "HR.AttendancePerformance.View";
+        public const string Create = "HR.AttendancePerformance.Create";
+    }
     public static class WorkSchedule
     {
         public const string View = "HR.WorkSchedule.View";
@@ -191,6 +195,7 @@
         public const string Delete = "HR.EmployeeEvaluation.Delete";
         public const string Submit = "HR.EmployeeEvaluation.Submit";
         public const string Export = "HR.EmployeeEvaluation.Export";
+        public const string SelfEvaluate = "HR.EmployeeEvaluation.SelfEvaluate";
     }
     public static class EmployeeEvaluationApproval
     {

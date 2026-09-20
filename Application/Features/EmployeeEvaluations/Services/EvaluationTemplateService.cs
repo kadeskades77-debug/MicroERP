@@ -5,6 +5,7 @@ using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.Audit.Interfaces;
 using MicroERP.Application.Features.EmployeeEvaluations.Interfaces;
 using MicroERP.Domin.Entities.EmployeeEvaluations;
+using MicroERP.Domain.Audit;
 using Microsoft.EntityFrameworkCore;
 
 namespace MicroERP.Application.Features.EmployeeEvaluations.Services;
@@ -561,5 +562,85 @@ public class EvaluationTemplateService : IEvaluationTemplateService
         // =========================================================
 
         return Result<bool>.Succeeded(true);
+    }
+
+    public async Task<Result> ActivateAsync(int id,
+        CancellationToken ct = default)
+    {
+        var template =
+            await _context.EvaluationTemplates
+                .FirstOrDefaultAsync(
+                    x => x.Id == id && !x.IsDeleted,
+                    ct);
+
+        if (template == null)
+        {
+            return Result.Failure(
+                "Evaluation template not found.");
+        }
+
+        if (template.IsActive)
+        {
+            return Result.Failure(
+                "Evaluation template is already active.");
+        }
+
+        var oldValues = new { template.IsActive };
+
+        template.IsActive = true;
+
+        await _context.SaveChangesAsync(ct);
+
+        var newValues = new { template.IsActive };
+
+        await _auditService.LogAsync(
+            AuditActions.Activate,
+            nameof(EvaluationTemplate),
+            template.Id.ToString(),
+            oldValues,
+            newValues);
+
+        return Result.Succeeded(
+            "Evaluation template activated successfully.");
+    }
+
+    public async Task<Result> DeactivateAsync(int id,
+        CancellationToken ct = default)
+    {
+        var template =
+            await _context.EvaluationTemplates
+                .FirstOrDefaultAsync(
+                    x => x.Id == id && !x.IsDeleted,
+                    ct);
+
+        if (template == null)
+        {
+            return Result.Failure(
+                "Evaluation template not found.");
+        }
+
+        if (!template.IsActive)
+        {
+            return Result.Failure(
+                "Evaluation template is already inactive.");
+        }
+
+        var oldValues = new { template.IsActive };
+
+        template.IsActive = false;
+
+        await _context.SaveChangesAsync(ct);
+
+        var newValues = new { template.IsActive };
+
+        await _auditService.LogAsync(
+            AuditActions.Deactivate,
+            nameof(EvaluationTemplate),
+            template.Id.ToString(),
+            oldValues,
+            newValues);
+
+        return Result.Succeeded(
+            "Evaluation template deactivated successfully.");
     }
 }

@@ -93,6 +93,12 @@ public class HRDefinitionProvider
             isSystem: true),
 
         new(
+            key: "AttendancePerformance",
+            name: "Attendance Performance",
+            description: "Attendance Performance Management",
+            isSystem: true),
+
+        new(
             key: "AttendanceDevice",
             name: "Attendance Devices",
             description: "Attendance Device Management",
@@ -490,6 +496,23 @@ public class HRDefinitionProvider
 
 
         // =========================================================
+        // Attendance Performance
+        // =========================================================
+
+        yield return new(
+            "AttendancePerformance",
+            HRPermissions.AttendancePerformance.View,
+            "View Attendance Performance",
+            "Allows viewing attendance performance records.");
+
+        yield return new(
+            "AttendancePerformance",
+            HRPermissions.AttendancePerformance.Create,
+            "Create Attendance Performance",
+            "Allows calculating attendance performance records.");
+
+
+        // =========================================================
         // Attendance Device
         // =========================================================
 
@@ -765,6 +788,12 @@ public class HRDefinitionProvider
             HRPermissions.EmployeeEvaluation.Export,
             "Export Employee Evaluations",
             "Allows exporting employee evaluations.");
+
+        yield return new(
+            "EmployeeEvaluation",
+            HRPermissions.EmployeeEvaluation.SelfEvaluate,
+            "Self-Evaluate",
+            "Allows employees to perform self-evaluations.");
 
 
         // =========================================================

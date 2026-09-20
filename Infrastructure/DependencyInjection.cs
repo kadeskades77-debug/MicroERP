@@ -85,6 +85,10 @@ public static class DependencyInjection
 
         services.AddHostedService<WorkforceHistoryMonthlyJob>();
 
+        // Evaluation Period Auto-Close Background Job
+
+        services.AddHostedService<EvaluationPeriodAutoCloseJob>();
+
 
         return services;
     }

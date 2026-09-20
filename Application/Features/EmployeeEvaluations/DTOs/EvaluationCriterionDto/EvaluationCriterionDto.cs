@@ -1,3 +1,5 @@
+using MicroERP.Domin.Enums;
+
 namespace MicroERP.Application.Features.EmployeeEvaluations;
 
 public class EvaluationCriterionDto
@@ -9,4 +11,5 @@ public class EvaluationCriterionDto
     public decimal MaxScore { get; set; }
     public decimal Weight { get; set; }
     public int SortOrder { get; set; }
+    public EvaluationCriterionSource Source { get; set; }
 }

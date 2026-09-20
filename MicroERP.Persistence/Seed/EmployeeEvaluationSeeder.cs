@@ -1,4 +1,6 @@
-﻿using MicroERP.Domin.Entities.EmployeeEvaluations;
+﻿using MicroERP.Application.Features.EmployeeEvaluations;
+using MicroERP.Application.Features.EmployeeEvaluations.Interfaces;
+using MicroERP.Domin.Entities.EmployeeEvaluations;
 using MicroERP.Domin.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,7 +9,8 @@ namespace MicroERP.Persistence.Seed;
 public static class EmployeeEvaluationSeeder
 {
     public static async Task SeedAsync(
-        ApplicationDbContext context)
+        ApplicationDbContext context,
+        IEvaluationCalculationService evaluationCalculationService)
     {
         // =========================================================
         // Template
@@ -132,6 +135,10 @@ public static class EmployeeEvaluationSeeder
 
         var evaluations =
             new List<EmployeeEvaluation>();
+
+
+        var criteriaDictionary =
+            template.Criteria.ToDictionary(x => x.Id);
 
 
         // =========================================================
@@ -274,9 +281,7 @@ public static class EmployeeEvaluationSeeder
                                 score,
 
                             Notes =
-                                GetEvaluationMessage(
-                                    criterion.Name,
-                                    score)
+                                string.Empty
                         });
                 }
 
@@ -285,10 +290,35 @@ public static class EmployeeEvaluationSeeder
                 // Calculate Total Score
                 // -------------------------------------------------
 
+                var itemDtos =
+                    evaluation.Items
+                        .Select(item =>
+                        {
+                            criteriaDictionary.TryGetValue(
+                                item.CriterionId,
+                                out var criterion);
+
+                            return new EmployeeEvaluationItemDto
+                            {
+                                CriterionId =
+                                    item.CriterionId,
+                                CriterionName =
+                                    criterion?.Name ?? string.Empty,
+                                MaxScore =
+                                    criterion?.MaxScore ?? 0,
+                                Weight =
+                                    criterion?.Weight ?? 0,
+                                Score =
+                                    item.Score,
+                                Notes =
+                                    item.Notes
+                            };
+                        })
+                        .ToList();
+
                 evaluation.TotalScore =
-                    CalculateTotalScore(
-                        evaluation.Items,
-                        template.Criteria);
+                    evaluationCalculationService
+                        .CalculateTotalScore(itemDtos);
 
 
                 // -------------------------------------------------
@@ -296,8 +326,9 @@ public static class EmployeeEvaluationSeeder
                 // -------------------------------------------------
 
                 evaluation.FinalRate =
-                    CalculateFinalRate(
-                        evaluation.TotalScore);
+                    evaluationCalculationService
+                        .CalculateFinalRate(
+                            evaluation.TotalScore);
 
 
                 evaluations.Add(
@@ -325,153 +356,5 @@ public static class EmployeeEvaluationSeeder
             .AddRangeAsync(evaluations);
 
         await context.SaveChangesAsync();
-    }
-
-
-    // =============================================================
-    // Calculate Weighted Total Score
-    // =============================================================
-
-    private static decimal CalculateTotalScore(
-     IEnumerable<EmployeeEvaluationItem> items,
-     IEnumerable<EvaluationCriterion> criteria)
-    {
-        var criteriaDictionary =
-            criteria.ToDictionary(x => x.Id);
-
-        decimal total = 0;
-
-        foreach (var item in items)
-        {
-            if (!criteriaDictionary.TryGetValue(
-                    item.CriterionId,
-                    out var criterion))
-            {
-                continue;
-            }
-
-            if (criterion.MaxScore <= 0)
-            {
-                throw new InvalidOperationException(
-                    $"Criterion '{criterion.Name}' has an invalid MaxScore.");
-            }
-
-            if (item.Score < 0 ||
-                item.Score > criterion.MaxScore)
-            {
-                throw new InvalidOperationException(
-                    $"Score for criterion '{criterion.Name}' " +
-                    $"must be between 0 and {criterion.MaxScore}.");
-            }
-
-            if (criterion.Weight < 0)
-            {
-                throw new InvalidOperationException(
-                    $"Weight for criterion '{criterion.Name}' cannot be negative.");
-            }
-
-            total +=
-                item.Score *
-                criterion.Weight /
-                criterion.MaxScore;
-        }
-
-        return Math.Round(
-            total,
-            2);
-    }
-
-
-    // =============================================================
-    // Final Rate
-    // =============================================================
-
-    private static FinalRate CalculateFinalRate(
-        decimal score)
-    {
-        return score switch
-        {
-            >= 90 =>
-                FinalRate.Excellent,
-
-            >= 80 =>
-                FinalRate.VeryGood,
-
-            >= 70 =>
-                FinalRate.Good,
-
-            >= 60 =>
-                FinalRate.Acceptable,
-
-            _ =>
-                FinalRate.Poor
-        };
-    }
-
-
-    // =============================================================
-    // Evaluation Message
-    // =============================================================
-
-    private static string GetEvaluationMessage(
-        string criterionName,
-        decimal score)
-    {
-        if (score < 0 ||
-            score > 100)
-        {
-            return string.Empty;
-        }
-
-
-        return criterionName switch
-        {
-            "Quality of Work" => score switch
-            {
-                < 60 => "Poor quality of work.",
-                < 70 => "Acceptable quality of work.",
-                < 80 => "Good quality of work.",
-                < 90 => "Very good quality of work.",
-                _ => "Excellent quality of work."
-            },
-
-            "Commitment and Discipline" => score switch
-            {
-                < 60 => "Poor commitment and discipline.",
-                < 70 => "Acceptable commitment and discipline.",
-                < 80 => "Good commitment and discipline.",
-                < 90 => "Very good commitment and discipline.",
-                _ => "Excellent commitment and discipline."
-            },
-
-            "Productivity" => score switch
-            {
-                < 60 => "Poor productivity.",
-                < 70 => "Acceptable productivity.",
-                < 80 => "Good productivity.",
-                < 90 => "Very good productivity.",
-                _ => "Excellent productivity."
-            },
-
-            "Teamwork and Cooperation" => score switch
-            {
-                < 60 => "Poor teamwork and cooperation.",
-                < 70 => "Acceptable teamwork and cooperation.",
-                < 80 => "Good teamwork and cooperation.",
-                < 90 => "Very good teamwork and cooperation.",
-                _ => "Excellent teamwork and cooperation."
-            },
-
-            "Initiative and Responsibility" => score switch
-            {
-                < 60 => "Poor initiative and responsibility.",
-                < 70 => "Acceptable initiative and responsibility.",
-                < 80 => "Good initiative and responsibility.",
-                < 90 => "Very good initiative and responsibility.",
-                _ => "Excellent initiative and responsibility."
-            },
-
-            _ => string.Empty
-        };
     }
 }

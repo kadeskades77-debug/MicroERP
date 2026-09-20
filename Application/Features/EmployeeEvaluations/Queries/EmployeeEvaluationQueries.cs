@@ -1,6 +1,7 @@
 ﻿using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.EmployeeEvaluations.DTOs.EmployeeEvaluationDto;
+using MicroERP.Application.Features.EmployeeEvaluations.Interfaces;
 using MicroERP.Domin.Entities.EmployeeEvaluations;
 using MicroERP.Domin.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -10,11 +11,14 @@ namespace MicroERP.Application.Features.EmployeeEvaluations.Queries;
 public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
 {
     private readonly IApplicationDbContext _context;
+    private readonly IEvaluationCalculationService _evaluationCalculationService;
 
     public EmployeeEvaluationQueries(
-        IApplicationDbContext context)
+        IApplicationDbContext context,
+        IEvaluationCalculationService evaluationCalculationService)
     {
         _context = context;
+        _evaluationCalculationService = evaluationCalculationService;
     }
 
 
@@ -707,8 +711,9 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
             return Result<EmployeeEvaluationStatisticsDto>
                 .Succeeded(statistics);
         }
-        catch
+        catch (Exception ex)
         {
+            Console.WriteLine(ex.ToString());
             return Result<EmployeeEvaluationStatisticsDto>
                 .Failure("An unexpected error occurred.");
         }
@@ -1011,8 +1016,9 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
                     reportTotalScore,
 
                 FinalRate =
-                    CalculateFinalRate(
-                        reportTotalScore)
+                    _evaluationCalculationService
+                        .CalculateFinalRate(
+                            reportTotalScore)
             };
 
         // =========================================================
@@ -1142,8 +1148,9 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
                         2),
 
                 FinalRate =
-                    CalculateFinalRate(
-                        averageScore)
+                    _evaluationCalculationService
+                        .CalculateFinalRate(
+                            averageScore)
             };
 
         var result =
@@ -1521,7 +1528,7 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
     // Excel Row Builders
     // =========================================================
 
-    private static List<EmployeeEvaluationExcelDto>
+    private List<EmployeeEvaluationExcelDto>
     BuildEmployeeExcelRows(
         List<EmployeeEvaluationQueryModel> evaluations,
         EvaluationReportPeriod period)
@@ -1554,8 +1561,9 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
                         reportTotalScore,
 
                     FinalRate =
-                        CalculateFinalRate(
-                            reportTotalScore),
+                        _evaluationCalculationService
+                            .CalculateFinalRate(
+                                reportTotalScore),
 
                     Status =
                         first.Status
@@ -1563,7 +1571,7 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
             })
             .ToList();
     }
-    private static List<EmployeeEvaluationHistoryExcelDto>
+    private List<EmployeeEvaluationHistoryExcelDto>
       BuildEmployeeHistoryRows(
           List<EmployeeEvaluationQueryModel> source,
           EvaluationReportPeriod period)
@@ -1590,13 +1598,14 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
                         score,
 
                     FinalRate =
-                        CalculateFinalRate(score)
+                        _evaluationCalculationService
+                            .CalculateFinalRate(score)
                 };
             })
             .ToList();
     }
 
-    private static List<DepartmentEmployeeEvaluationExcelDto>
+    private List<DepartmentEmployeeEvaluationExcelDto>
         BuildDepartmentEmployeeRows(
             List<EmployeeEvaluationQueryModel> source,
             EvaluationReportPeriod period)
@@ -1623,7 +1632,8 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
                         score,
 
                     FinalRate =
-                        CalculateFinalRate(score),
+                        _evaluationCalculationService
+                            .CalculateFinalRate(score),
 
                     Status =
                         GetPeriodStatus(g)
@@ -1662,19 +1672,6 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
         return EmployeeEvaluationStatus.Submitted;
     }
 
-
-    private static FinalRate CalculateFinalRate(
-        decimal score)
-    {
-        return score switch
-        {
-            >= 90 => FinalRate.Excellent,
-            >= 80 => FinalRate.VeryGood,
-            >= 70 => FinalRate.Good,
-            >= 60 => FinalRate.Acceptable,
-            _ => FinalRate.Poor
-        };
-    }
 
 
     // =========================================================
