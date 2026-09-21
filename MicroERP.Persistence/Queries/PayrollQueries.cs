@@ -242,5 +242,271 @@ namespace MicroERP.Persistence.Queries
             return Result<PagedResult<PayrollListDto>>
                 .Succeeded(result);
         }
+
+        public async Task<Result<PayrollValidationResultDto>> ValidatePeriodAsync(
+            int periodId,
+            CancellationToken cancellationToken)
+        {
+            var issues = new List<PayrollValidationIssueDto>();
+
+            var period = await _context.PayrollPeriods
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    x => x.Id == periodId,
+                    cancellationToken);
+
+            if (period is null)
+            {
+                issues.Add(new PayrollValidationIssueDto
+                {
+                    Code = "PERIOD_NOT_FOUND",
+                    Severity = "Error",
+                    Message = "Payroll period was not found.",
+                    Category = "Period"
+                });
+
+                return BuildResult(periodId, "N/A", issues);
+            }
+
+            var periodName = $"{period.Year} - {period.Month}";
+
+            // ── Period checks ────────────────────────────────
+
+            if (period.Status == PayrollPeriodStatus.Closed)
+            {
+                issues.Add(new PayrollValidationIssueDto
+                {
+                    Code = "PERIOD_CLOSED",
+                    Severity = "Error",
+                    Message = "Payroll period is already closed.",
+                    Category = "Period"
+                });
+            }
+            else
+            {
+                issues.Add(new PayrollValidationIssueDto
+                {
+                    Code = "PERIOD_OPEN",
+                    Severity = "Passed",
+                    Message = "Payroll period is open and ready for processing.",
+                    Category = "Period"
+                });
+            }
+
+            if (period.StartDate > period.EndDate)
+            {
+                issues.Add(new PayrollValidationIssueDto
+                {
+                    Code = "PERIOD_DATES_INVALID",
+                    Severity = "Error",
+                    Message = "Payroll period start date is after end date.",
+                    Category = "Period"
+                });
+            }
+            else
+            {
+                issues.Add(new PayrollValidationIssueDto
+                {
+                    Code = "PERIOD_DATES_VALID",
+                    Severity = "Passed",
+                    Message = "Payroll period dates are valid.",
+                    Category = "Period"
+                });
+            }
+
+            // ── Employee checks ──────────────────────────────
+
+            var employees = await _context.Employees
+                .AsNoTracking()
+                .Where(x => x.Status == EmployeeStatus.Active)
+                .Select(x => new { x.Id, x.User.FullName })
+                .ToListAsync(cancellationToken);
+
+            if (employees.Count == 0)
+            {
+                issues.Add(new PayrollValidationIssueDto
+                {
+                    Code = "NO_ACTIVE_EMPLOYEES",
+                    Severity = "Error",
+                    Message = "No active employees were found.",
+                    Category = "Employee"
+                });
+            }
+            else
+            {
+                issues.Add(new PayrollValidationIssueDto
+                {
+                    Code = "ACTIVE_EMPLOYEES_EXIST",
+                    Severity = "Passed",
+                    Message = $"{employees.Count} active employee(s) found.",
+                    Category = "Employee"
+                });
+            }
+
+            // ── Per-employee checks ──────────────────────────
+
+            var employeeIds = employees.Select(e => e.Id).ToList();
+
+            var bankAccounts = await _context.EmployeeBankAccounts
+                .AsNoTracking()
+                .Where(x => employeeIds.Contains(x.EmployeeId)
+                    && x.IsActive && x.IsPrimary)
+                .Select(x => new
+                {
+                    x.EmployeeId,
+                    x.BankName,
+                    x.AccountNumber,
+                    x.IBAN
+                })
+                .ToListAsync(cancellationToken);
+
+            var bankAccountMap = bankAccounts
+                .GroupBy(x => x.EmployeeId)
+                .ToDictionary(g => g.Key, g => g.First());
+
+            var salaryComponents = await _context.EmployeeSalaryComponents
+                .AsNoTracking()
+                .Where(x => employeeIds.Contains(x.EmployeeId)
+                    && x.IsActiveComponent)
+                .Select(x => new { x.EmployeeId })
+                .Distinct()
+                .ToListAsync(cancellationToken);
+
+            var employeeWithSalary = salaryComponents
+                .Select(x => x.EmployeeId)
+                .ToHashSet();
+
+            foreach (var employee in employees)
+            {
+                var empName = employee.FullName;
+
+                // Bank account check
+                if (!bankAccountMap.TryGetValue(employee.Id, out var bankAccount))
+                {
+                    issues.Add(new PayrollValidationIssueDto
+                    {
+                        Code = "BANK_ACCOUNT_MISSING",
+                        Severity = "Error",
+                        Message = $"Employee '{empName}' does not have an active primary bank account.",
+                        Category = "BankAccount",
+                        EmployeeId = employee.Id,
+                        EmployeeName = empName
+                    });
+                }
+                else
+                {
+                    if (string.IsNullOrWhiteSpace(bankAccount.BankName))
+                    {
+                        issues.Add(new PayrollValidationIssueDto
+                        {
+                            Code = "BANK_NAME_MISSING",
+                            Severity = "Warning",
+                            Message = $"Employee '{empName}' primary bank account does not have a bank name.",
+                            Category = "BankAccount",
+                            EmployeeId = employee.Id,
+                            EmployeeName = empName
+                        });
+                    }
+
+                    if (string.IsNullOrWhiteSpace(bankAccount.AccountNumber)
+                        && string.IsNullOrWhiteSpace(bankAccount.IBAN))
+                    {
+                        issues.Add(new PayrollValidationIssueDto
+                        {
+                            Code = "BANK_ACCOUNT_NUMBER_MISSING",
+                            Severity = "Error",
+                            Message = $"Employee '{empName}' primary bank account must contain an account number or IBAN.",
+                            Category = "BankAccount",
+                            EmployeeId = employee.Id,
+                            EmployeeName = empName
+                        });
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(bankAccount.BankName)
+                        && (!string.IsNullOrWhiteSpace(bankAccount.AccountNumber)
+                            || !string.IsNullOrWhiteSpace(bankAccount.IBAN)))
+                    {
+                        issues.Add(new PayrollValidationIssueDto
+                        {
+                            Code = "BANK_ACCOUNT_VALID",
+                            Severity = "Passed",
+                            Message = $"Employee '{empName}' bank account is valid.",
+                            Category = "BankAccount",
+                            EmployeeId = employee.Id,
+                            EmployeeName = empName
+                        });
+                    }
+
+                    // Bank details copied
+                    issues.Add(new PayrollValidationIssueDto
+                    {
+                        Code = "BANK_ACCOUNT_EXISTS",
+                        Severity = "Passed",
+                        Message = $"Employee '{empName}' has an active primary bank account.",
+                        Category = "BankAccount",
+                        EmployeeId = employee.Id,
+                        EmployeeName = empName
+                    });
+                }
+
+                // Salary component check
+                if (!employeeWithSalary.Contains(employee.Id))
+                {
+                    issues.Add(new PayrollValidationIssueDto
+                    {
+                        Code = "NO_SALARY_COMPONENTS",
+                        Severity = "Warning",
+                        Message = $"Employee '{empName}' has no active salary components assigned.",
+                        Category = "Salary",
+                        EmployeeId = employee.Id,
+                        EmployeeName = empName
+                    });
+                }
+                else
+                {
+                    issues.Add(new PayrollValidationIssueDto
+                    {
+                        Code = "SALARY_COMPONENTS_EXIST",
+                        Severity = "Passed",
+                        Message = $"Employee '{empName}' has active salary components.",
+                        Category = "Salary",
+                        EmployeeId = employee.Id,
+                        EmployeeName = empName
+                    });
+                }
+            }
+
+            return BuildResult(periodId, periodName, issues);
+        }
+
+        private static Result<PayrollValidationResultDto> BuildResult(
+            int periodId,
+            string periodName,
+            List<PayrollValidationIssueDto> issues)
+        {
+            var errors = issues.Where(i => i.Severity == "Error").ToList();
+            var warnings = issues.Where(i => i.Severity == "Warning").ToList();
+            var passed = issues.Where(i => i.Severity == "Passed").ToList();
+
+            var result = new PayrollValidationResultDto
+            {
+                PeriodId = periodId,
+                PeriodName = periodName,
+                IsValid = errors.Count == 0,
+                Errors = errors,
+                Warnings = warnings,
+                Passed = passed,
+                Summary = new PayrollValidationSummaryDto
+                {
+                    TotalChecked = issues.Count,
+                    ErrorCount = errors.Count,
+                    WarningCount = warnings.Count,
+                    PassedCount = passed.Count
+                },
+                ValidatedAt = DateTime.UtcNow
+            };
+
+            return Result<PayrollValidationResultDto>.Succeeded(result);
+        }
     }
 }

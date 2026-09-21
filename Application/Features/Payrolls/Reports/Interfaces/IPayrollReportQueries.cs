@@ -59,4 +59,14 @@ public interface IPayrollReportQueries
         GetBankTransferReportAsync(
             BankTransferReportFilterDto filter,
             CancellationToken cancellationToken = default);
+
+    Task<Result<PayrollReconciliationResultDto>>
+        GetPayrollReconciliationAsync(
+            PayrollReconciliationFilterDto filter,
+            CancellationToken cancellationToken = default);
+
+    Task<Result<PayrollComparisonResultDto>>
+        GetPayrollComparisonAsync(
+            PayrollComparisonFilterDto filter,
+            CancellationToken cancellationToken = default);
 }

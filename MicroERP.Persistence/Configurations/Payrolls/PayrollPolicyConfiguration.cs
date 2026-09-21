@@ -47,11 +47,16 @@ namespace MicroERP.Persistence.Configurations.Payrolls
                 .IsRequired();
 
 
-            builder.Property(x => x.PartialAttendancePercentage)
+            builder.Property(x => x.PartialAttendanceWithPermissionPercentage)
                 .HasPrecision(5, 2);
 
+            builder.Property(x => x.PartialAttendanceWithoutPermissionPercentage)
+                .HasPrecision(5, 2);
 
-            builder.Property(x => x.PartialAttendanceDeductionFactor)
+            builder.Property(x => x.PartialAttendanceWithPermissionDeductionFactor)
+                .HasPrecision(5, 2);
+
+            builder.Property(x => x.PartialAttendanceWithoutPermissionDeductionFactor)
                 .HasPrecision(5, 2);
 
 

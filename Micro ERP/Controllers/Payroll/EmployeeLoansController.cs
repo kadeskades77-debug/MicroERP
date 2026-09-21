@@ -13,11 +13,14 @@ namespace Micro_ERP.Controllers.Payroll;
 public class EmployeeLoansController : ControllerBase
 {
     private readonly IEmployeeLoanService _service;
+    private readonly IEmployeeLoanInstallmentService _installmentService;
 
     public EmployeeLoansController(
-        IEmployeeLoanService service)
+        IEmployeeLoanService service,
+        IEmployeeLoanInstallmentService installmentService)
     {
         _service = service;
+        _installmentService = installmentService;
     }
 
 
@@ -201,5 +204,45 @@ public class EmployeeLoansController : ControllerBase
     }
 
 
+    // =========================================================
+    // Get Installments by Loan Id
+    // =========================================================
+
+    [HttpGet("{loanId:int}/installments")]
+    [Authorize(Policy = HRPermissions.PayrollLoan.View)]
+    public async Task<IActionResult> GetInstallments(
+        int loanId,
+        CancellationToken cancellationToken)
+    {
+        var result =
+            await _installmentService.GetByLoanIdAsync(
+                loanId,
+                cancellationToken);
+
+        return result.Success
+            ? Ok(result)
+            : BadRequest(result);
+    }
+
+
+    // =========================================================
+    // Get Installment by Id
+    // =========================================================
+
+    [HttpGet("installments/{id:int}")]
+    [Authorize(Policy = HRPermissions.PayrollLoan.View)]
+    public async Task<IActionResult> GetInstallmentById(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        var result =
+            await _installmentService.GetByIdAsync(
+                id,
+                cancellationToken);
+
+        return result.Success
+            ? Ok(result)
+            : NotFound(result);
+    }
  
 }

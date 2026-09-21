@@ -29,6 +29,21 @@ namespace MicroERP.Application.Features.Payrolls.Services
         }
 
 
+        public async Task<Result<List<EmployeeSalaryComponentDto>>> GetByEmployeeIdAsync(
+            int employeeId,
+            CancellationToken cancellationToken)
+        {
+            var data = await _context.EmployeeSalaryComponents
+                .Where(x => x.EmployeeId == employeeId)
+                .OrderByDescending(x => x.EffectiveFrom)
+                .ProjectTo<EmployeeSalaryComponentDto>(
+                    _mapper.ConfigurationProvider)
+                .ToListAsync(cancellationToken);
+
+            return Result<List<EmployeeSalaryComponentDto>>
+                .Succeeded(data);
+        }
+
 
         public async Task<Result<EmployeeSalaryComponentDto>> CreateAsync(
             CreateEmployeeSalaryComponentDto dto,

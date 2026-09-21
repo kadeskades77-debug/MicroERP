@@ -5,6 +5,10 @@ namespace MicroERP.Application.Features.Payrolls.Interfaces
 {
     public interface IEmployeeSalaryComponentService
     {
+        Task<Result<List<EmployeeSalaryComponentDto>>> GetByEmployeeIdAsync(
+            int employeeId,
+            CancellationToken cancellationToken);
+
         Task<Result<EmployeeSalaryComponentDto>> CreateAsync(
             CreateEmployeeSalaryComponentDto dto,
             CancellationToken cancellationToken);

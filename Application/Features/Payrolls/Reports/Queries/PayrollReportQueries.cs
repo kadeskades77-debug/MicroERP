@@ -1069,4 +1069,1153 @@ public class PayrollReportQueries
         return Result<EmployeePayslipDto>.Succeeded(
             payslip);
     }
+
+
+    public async Task<Result<PayrollReconciliationResultDto>>
+    GetPayrollReconciliationAsync(
+    PayrollReconciliationFilterDto filter,
+    CancellationToken cancellationToken = default)
+    {
+        var period =
+            await _context.PayrollPeriods
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                x => x.Id == filter.PayrollPeriodId,
+                cancellationToken);
+
+        if (period == null)
+        {
+            return Result<PayrollReconciliationResultDto>
+                .Failure(
+                    "Payroll period not found.");
+        }
+
+        // ── Active employees in scope ──────────────────────
+        var activeEmployeesQuery =
+            _context.Employees
+            .AsNoTracking()
+            .Where(x =>
+                x.Status ==
+                Domin.Enums.EmployeeStatus.Active);
+
+        if (filter.DepartmentId.HasValue)
+        {
+            activeEmployeesQuery =
+                activeEmployeesQuery.Where(x =>
+                    x.DepartmentId ==
+                    filter.DepartmentId.Value);
+        }
+
+        var activeEmployeeIds =
+            await activeEmployeesQuery
+            .Select(x => x.Id)
+            .ToListAsync(cancellationToken);
+
+        // ── Payrolls for this period ───────────────────────
+        var payrollQuery =
+            _context.Payrolls
+            .AsNoTracking()
+            .Where(x =>
+                x.PayrollPeriodId ==
+                filter.PayrollPeriodId);
+
+        if (filter.DepartmentId.HasValue)
+        {
+            payrollQuery =
+                payrollQuery.Where(x =>
+                    x.Employee.DepartmentId ==
+                    filter.DepartmentId.Value);
+        }
+
+        var payrolls =
+            await payrollQuery
+            .Select(x => new
+            {
+                x.Id,
+                x.EmployeeId,
+                EmployeeName =
+                    x.Employee.User.FullName,
+                Department =
+                    x.Employee.Department.NameEn,
+                x.GrossSalary,
+                x.TotalAllowances,
+                x.TotalOvertime,
+                x.TotalDeductions,
+                x.NetSalary,
+                x.Status,
+                x.BankName,
+                x.BankAccountNumber,
+                x.IBAN,
+            })
+            .OrderBy(x => x.Department)
+            .ThenBy(x => x.EmployeeName)
+            .ToListAsync(cancellationToken);
+
+        // ── Payroll items grouped by payroll ───────────────
+        var payrollIds = payrolls.Select(x => x.Id).ToList();
+
+        var itemsByPayroll =
+            await _context.PayrollItems
+            .AsNoTracking()
+            .Where(x =>
+                payrollIds.Contains(x.PayrollId))
+            .GroupBy(x => new
+            {
+                x.PayrollId,
+                x.Type,
+                x.Source,
+            })
+            .Select(x => new
+            {
+                x.Key.PayrollId,
+                x.Key.Type,
+                x.Key.Source,
+                TotalAmount =
+                    x.Sum(i => i.Amount),
+                Count = x.Count(),
+            })
+            .ToListAsync(cancellationToken);
+
+        // ── Adjustments for this period ────────────────────
+        var adjustmentsQuery =
+            _context.PayrollAdjustments
+            .AsNoTracking()
+            .Where(x =>
+                x.PayrollPeriodId ==
+                filter.PayrollPeriodId);
+
+        if (filter.DepartmentId.HasValue)
+        {
+            adjustmentsQuery =
+                adjustmentsQuery.Where(x =>
+                    x.Employee.DepartmentId ==
+                    filter.DepartmentId.Value);
+        }
+
+        var adjustments =
+            await adjustmentsQuery
+            .Select(x => new
+            {
+                x.Id,
+                x.EmployeeId,
+                x.Type,
+                x.Title,
+                x.Amount,
+                x.IsApplied,
+            })
+            .ToListAsync(cancellationToken);
+
+        // ── Loans with pending installments in this period ─
+        var loanInstallments =
+            await _context.EmployeeLoanInstallments
+            .AsNoTracking()
+            .Where(x =>
+                x.DueDate >= period.StartDate &&
+                x.DueDate <= period.EndDate &&
+                x.Status ==
+                    LoanInstallmentStatus.Pending)
+            .Select(x => new
+            {
+                x.Id,
+                LoanId =
+                    x.EmployeeLoan.Id,
+                LoanTitle =
+                    x.EmployeeLoan.Title,
+                EmployeeId =
+                    x.EmployeeLoan.EmployeeId,
+                x.InstallmentNumber,
+                x.Amount,
+                x.Status,
+            })
+            .ToListAsync(cancellationToken);
+
+        // ── Attendance deduction items ─────────────────────
+        var attendanceItems =
+            await _context.PayrollItems
+            .AsNoTracking()
+            .Where(x =>
+                x.Payroll.PayrollPeriodId ==
+                filter.PayrollPeriodId &&
+                x.Source ==
+                    PayrollItemSource.Attendance)
+            .GroupBy(x =>
+                x.Payroll.EmployeeId)
+            .Select(x => new
+            {
+                EmployeeId = x.Key,
+                TotalAmount =
+                    x.Sum(i => i.Amount),
+                Count = x.Count(),
+            })
+            .ToListAsync(cancellationToken);
+
+        // ── Duplicate detection ────────────────────────────
+        var duplicateGroups =
+            payrolls
+            .GroupBy(x => x.EmployeeId)
+            .Where(x => x.Count() > 1)
+            .Select(x => new
+            {
+                EmployeeId = x.Key,
+                Count = x.Count(),
+                Names =
+                    x.Select(p => p.EmployeeName)
+                     .First(),
+            })
+            .ToList();
+
+        var duplicateEmployeeIds =
+            duplicateGroups
+            .Select(x => x.EmployeeId)
+            .ToHashSet();
+
+        // ── Missing records ────────────────────────────────
+        var payrollEmployeeIds =
+            payrolls
+            .Select(x => x.EmployeeId)
+            .ToHashSet();
+
+        var missingEmployeeIds =
+            activeEmployeeIds
+            .Where(id =>
+                !payrollEmployeeIds.Contains(id))
+            .ToList();
+
+        // Fetch missing employee names
+        var missingEmployees =
+            missingEmployeeIds.Any()
+                ? await _context.Employees
+                    .AsNoTracking()
+                    .Where(x =>
+                        missingEmployeeIds
+                            .Contains(x.Id))
+                    .Select(x => new
+                    {
+                        x.Id,
+                        Name =
+                            x.User.FullName,
+                        Department =
+                            x.Department.NameEn,
+                    })
+                    .ToListAsync(cancellationToken)
+                : [];
+
+        // ── Build reconciliation items ─────────────────────
+        var allIssues =
+            new List<ReconciliationIssueDto>();
+
+        var employeeItems =
+            new List<PayrollReconciliationItemDto>();
+
+        foreach (var payroll in payrolls)
+        {
+            var employeeIssues =
+                new List<ReconciliationIssueDto>();
+
+            var payrollItems =
+                itemsByPayroll
+                .Where(x =>
+                    x.PayrollId ==
+                    payroll.Id)
+                .ToList();
+
+            // ── Arithmetic check ──
+            var expectedNet =
+                payroll.GrossSalary +
+                payroll.TotalOvertime -
+                payroll.TotalDeductions;
+
+            var arithmeticDiff =
+                Math.Abs(
+                    expectedNet -
+                    payroll.NetSalary);
+
+            var arithmeticMatch =
+                arithmeticDiff < 0.01m;
+
+            var arithmeticCheck =
+                new PayrollArithmeticCheckDto
+                {
+                    PersistedGrossSalary =
+                        payroll.GrossSalary,
+                    PersistedTotalOvertime =
+                        payroll.TotalOvertime,
+                    PersistedTotalDeductions =
+                        payroll.TotalDeductions,
+                    PersistedNetSalary =
+                        payroll.NetSalary,
+                    ExpectedNetSalary =
+                        expectedNet,
+                    Difference =
+                        arithmeticDiff,
+                    IsMatch =
+                        arithmeticMatch,
+                };
+
+            if (!arithmeticMatch)
+            {
+                employeeIssues.Add(
+                    new ReconciliationIssueDto
+                    {
+                        Code =
+                            "ARITH_NET_MISMATCH",
+                        Severity = "Error",
+                        Category =
+                            "PayrollArithmetic",
+                        Message =
+                            $"Net salary mismatch: expected {expectedNet:N2}, found {payroll.NetSalary:N2}, difference {arithmeticDiff:N2}.",
+                        EmployeeId =
+                            payroll.EmployeeId,
+                        EmployeeName =
+                            payroll.EmployeeName,
+                        PayrollId =
+                            payroll.Id,
+                    });
+            }
+
+            // ── Item checks ──
+            var allowanceItems =
+                payrollItems
+                .Where(x =>
+                    x.Type ==
+                        SalaryComponentType.Allowance)
+                .Sum(x =>
+                    x.TotalAmount);
+
+            var deductionItems =
+                payrollItems
+                .Where(x =>
+                    x.Type ==
+                        SalaryComponentType.Deduction)
+                .Sum(x =>
+                    x.TotalAmount);
+
+            var overtimeItems =
+                payrollItems
+                .Where(x =>
+                    x.Source ==
+                        PayrollItemSource.Overtime)
+                .Sum(x =>
+                    x.TotalAmount);
+
+            var allowanceDiff =
+                Math.Abs(
+                    allowanceItems -
+                    payroll.TotalAllowances);
+
+            var deductionDiff =
+                Math.Abs(
+                    deductionItems -
+                    payroll.TotalDeductions);
+
+            var overtimeDiff =
+                Math.Abs(
+                    overtimeItems -
+                    payroll.TotalOvertime);
+
+            var itemCheck =
+                new PayrollItemCheckDto
+                {
+                    SumOfAllowanceItems =
+                        allowanceItems,
+                    PersistedTotalAllowances =
+                        payroll.TotalAllowances,
+                    AllowanceDifference =
+                        allowanceDiff,
+                    SumOfDeductionItems =
+                        deductionItems,
+                    PersistedTotalDeductions =
+                        payroll.TotalDeductions,
+                    DeductionDifference =
+                        deductionDiff,
+                    SumOfOvertimeItems =
+                        overtimeItems,
+                    PersistedTotalOvertime =
+                        payroll.TotalOvertime,
+                    OvertimeDifference =
+                        overtimeDiff,
+                    AllowancesMatch =
+                        allowanceDiff < 0.01m,
+                    DeductionsMatch =
+                        deductionDiff < 0.01m,
+                    OvertimeMatch =
+                        overtimeDiff < 0.01m,
+                };
+
+            if (!itemCheck.AllowancesMatch)
+            {
+                employeeIssues.Add(
+                    new ReconciliationIssueDto
+                    {
+                        Code =
+                            "ITEM_ALLOWANCE_MISMATCH",
+                        Severity = "Error",
+                        Category =
+                            "PayrollItems",
+                        Message =
+                            $"Allowance items total {allowanceItems:N2} does not match persisted TotalAllowances {payroll.TotalAllowances:N2}, difference {allowanceDiff:N2}.",
+                        EmployeeId =
+                            payroll.EmployeeId,
+                        EmployeeName =
+                            payroll.EmployeeName,
+                        PayrollId =
+                            payroll.Id,
+                    });
+            }
+
+            if (!itemCheck.DeductionsMatch)
+            {
+                employeeIssues.Add(
+                    new ReconciliationIssueDto
+                    {
+                        Code =
+                            "ITEM_DEDUCTION_MISMATCH",
+                        Severity = "Error",
+                        Category =
+                            "PayrollItems",
+                        Message =
+                            $"Deduction items total {deductionItems:N2} does not match persisted TotalDeductions {payroll.TotalDeductions:N2}, difference {deductionDiff:N2}.",
+                        EmployeeId =
+                            payroll.EmployeeId,
+                        EmployeeName =
+                            payroll.EmployeeName,
+                        PayrollId =
+                            payroll.Id,
+                    });
+            }
+
+            if (!itemCheck.OvertimeMatch)
+            {
+                employeeIssues.Add(
+                    new ReconciliationIssueDto
+                    {
+                        Code =
+                            "ITEM_OVERTIME_MISMATCH",
+                        Severity = "Error",
+                        Category =
+                            "PayrollItems",
+                        Message =
+                            $"Overtime items total {overtimeItems:N2} does not match persisted TotalOvertime {payroll.TotalOvertime:N2}, difference {overtimeDiff:N2}.",
+                        EmployeeId =
+                            payroll.EmployeeId,
+                        EmployeeName =
+                            payroll.EmployeeName,
+                        PayrollId =
+                            payroll.Id,
+                    });
+            }
+
+            // ── Bank transfer check ──
+            var hasBank =
+                !string.IsNullOrWhiteSpace(
+                    payroll.BankName) &&
+                (!string.IsNullOrWhiteSpace(
+                    payroll.BankAccountNumber) ||
+                 !string.IsNullOrWhiteSpace(
+                    payroll.IBAN));
+
+            var bankCheck =
+                new BankTransferCheckDto
+                {
+                    PersistedNetSalary =
+                        payroll.NetSalary,
+                    TransferAmount =
+                        payroll.NetSalary,
+                    Difference = 0,
+                    IsMatch = true,
+                    HasBankAccount = hasBank,
+                };
+
+            if (!hasBank)
+            {
+                employeeIssues.Add(
+                    new ReconciliationIssueDto
+                    {
+                        Code =
+                            "BANK_NO_ACCOUNT",
+                        Severity = "Warning",
+                        Category =
+                            "BankTransfer",
+                        Message =
+                            "No bank account configured for this employee. Bank transfer cannot be processed.",
+                        EmployeeId =
+                            payroll.EmployeeId,
+                        EmployeeName =
+                            payroll.EmployeeName,
+                        PayrollId =
+                            payroll.Id,
+                    });
+            }
+
+            // ── Adjustment check ──
+            var employeeAdjustments =
+                adjustments
+                .Where(x =>
+                    x.EmployeeId ==
+                    payroll.EmployeeId)
+                .ToList();
+
+            var appliedAdj =
+                employeeAdjustments
+                .Where(x =>
+                    x.IsApplied)
+                .ToList();
+
+            var unappliedAdj =
+                employeeAdjustments
+                .Where(x =>
+                    !x.IsApplied)
+                .ToList();
+
+            var adjustmentCheck =
+                new AdjustmentCheckDto
+                {
+                    TotalAdjustments =
+                        employeeAdjustments.Count,
+                    AppliedAdjustments =
+                        appliedAdj.Count,
+                    UnappliedAdjustments =
+                        unappliedAdj.Count,
+                    TotalAdjustmentAmount =
+                        employeeAdjustments
+                            .Sum(x => x.Amount),
+                    AppliedAdjustmentAmount =
+                        appliedAdj
+                            .Sum(x => x.Amount),
+                    UnappliedItems =
+                        unappliedAdj
+                            .Select(x =>
+                                new AdjustmentDetailDto
+                                {
+                                    AdjustmentId =
+                                        x.Id,
+                                    Title =
+                                        x.Title,
+                                    Type =
+                                        x.Type,
+                                    Amount =
+                                        x.Amount,
+                                })
+                            .ToList(),
+                };
+
+            if (unappliedAdj.Any())
+            {
+                employeeIssues.Add(
+                    new ReconciliationIssueDto
+                    {
+                        Code =
+                            "ADJUSTMENT_UNAPPLIED",
+                        Severity = "Warning",
+                        Category =
+                            "Adjustments",
+                        Message =
+                            $"{unappliedAdj.Count} adjustment(s) totaling {unappliedAdj.Sum(x => x.Amount):N2} were not applied to this payroll.",
+                        EmployeeId =
+                            payroll.EmployeeId,
+                        EmployeeName =
+                            payroll.EmployeeName,
+                        PayrollId =
+                            payroll.Id,
+                    });
+            }
+
+            // ── Loan check ──
+            var employeeLoans =
+                loanInstallments
+                    .Where(x =>
+                        x.EmployeeId ==
+                        payroll.EmployeeId)
+                    .ToList();
+
+            var loanCheck =
+                new LoanCheckDto
+                {
+                    TotalActiveLoans =
+                        employeeLoans
+                            .Select(x =>
+                                x.LoanId)
+                            .Distinct()
+                            .Count(),
+                    PendingInstallments =
+                        employeeLoans.Count,
+                    AppliedInstallments = 0,
+                    TotalPendingAmount =
+                        employeeLoans
+                            .Sum(x => x.Amount),
+                    PendingItems =
+                        employeeLoans
+                            .Select(x =>
+                                new LoanInstallmentDetailDto
+                                {
+                                    LoanId =
+                                        x.LoanId,
+                                    LoanTitle =
+                                        x.LoanTitle,
+                                    InstallmentNumber =
+                                        x.InstallmentNumber,
+                                    Amount =
+                                        x.Amount,
+                                    Status =
+                                        x.Status,
+                                })
+                            .ToList(),
+                };
+
+            if (employeeLoans.Any())
+            {
+                employeeIssues.Add(
+                    new ReconciliationIssueDto
+                    {
+                        Code =
+                            "LOAN_PENDING_INSTALLMENTS",
+                        Severity = "Warning",
+                        Category =
+                            "Loans",
+                        Message =
+                            $"{employeeLoans.Count} loan installment(s) totaling {employeeLoans.Sum(x => x.Amount):N2} are pending for this period.",
+                        EmployeeId =
+                            payroll.EmployeeId,
+                        EmployeeName =
+                            payroll.EmployeeName,
+                        PayrollId =
+                            payroll.Id,
+                    });
+            }
+
+            // ── Attendance check ──
+            var attendanceData =
+                attendanceItems
+                .FirstOrDefault(x =>
+                    x.EmployeeId ==
+                    payroll.EmployeeId);
+
+            var attendanceCheck =
+                new AttendanceCheckDto
+                {
+                    TotalAttendanceDeductionItems =
+                        attendanceData?.Count ?? 0,
+                    TotalAttendanceDeductionAmount =
+                        attendanceData?.TotalAmount ?? 0,
+                    HasAttendanceData =
+                        attendanceData != null &&
+                        attendanceData.TotalAmount > 0,
+                };
+
+            // ── Duplicate check ──
+            if (duplicateEmployeeIds
+                .Contains(payroll.EmployeeId))
+            {
+                employeeIssues.Add(
+                    new ReconciliationIssueDto
+                    {
+                        Code =
+                            "DUPLICATE_PAYROLL",
+                        Severity = "Error",
+                        Category =
+                            "DuplicatePayroll",
+                        Message =
+                            "Multiple payroll records found for this employee in the same period.",
+                        EmployeeId =
+                            payroll.EmployeeId,
+                        EmployeeName =
+                            payroll.EmployeeName,
+                        PayrollId =
+                            payroll.Id,
+                    });
+            }
+
+            // ── Determine status ──
+            var errorCount =
+                employeeIssues
+                    .Count(x =>
+                        x.Severity == "Error");
+
+            var warningCount =
+                employeeIssues
+                    .Count(x =>
+                        x.Severity == "Warning");
+
+            var status =
+                errorCount > 0
+                    ? "Error"
+                    : warningCount > 0
+                        ? "Warning"
+                        : "Reconciled";
+
+            employeeItems.Add(
+                new PayrollReconciliationItemDto
+                {
+                    EmployeeId =
+                        payroll.EmployeeId,
+                    EmployeeName =
+                        payroll.EmployeeName,
+                    Department =
+                        payroll.Department,
+                    PayrollId =
+                        payroll.Id,
+                    PayrollStatus =
+                        payroll.Status,
+                    GrossSalary =
+                        payroll.GrossSalary,
+                    TotalAllowances =
+                        payroll.TotalAllowances,
+                    TotalOvertime =
+                        payroll.TotalOvertime,
+                    TotalDeductions =
+                        payroll.TotalDeductions,
+                    NetSalary =
+                        payroll.NetSalary,
+                    BankTransferAmount =
+                        payroll.NetSalary,
+                    ReconciliationStatus =
+                        status,
+                    ErrorCount =
+                        errorCount,
+                    WarningCount =
+                        warningCount,
+                    ArithmeticCheck =
+                        arithmeticCheck,
+                    ItemCheck =
+                        itemCheck,
+                    BankTransferCheck =
+                        bankCheck,
+                    AdjustmentCheck =
+                        adjustmentCheck,
+                    LoanCheck =
+                        loanCheck,
+                    AttendanceCheck =
+                        attendanceCheck,
+                    Issues =
+                        employeeIssues,
+                });
+
+            allIssues.AddRange(
+                employeeIssues);
+        }
+
+        // ── Missing employee issues ────────────────────────
+        foreach (var missing in missingEmployees)
+        {
+            allIssues.Add(
+                new ReconciliationIssueDto
+                {
+                    Code =
+                        "MISSING_PAYROLL",
+                    Severity = "Error",
+                    Category =
+                        "MissingPayroll",
+                    Message =
+                        $"No payroll record found for active employee {missing.Name} ({missing.Department}).",
+                    EmployeeId =
+                        missing.Id,
+                    EmployeeName =
+                        missing.Name,
+                });
+
+            employeeItems.Add(
+                new PayrollReconciliationItemDto
+                {
+                    EmployeeId =
+                        missing.Id,
+                    EmployeeName =
+                        missing.Name,
+                    Department =
+                        missing.Department,
+                    ReconciliationStatus =
+                        "Error",
+                    ErrorCount = 1,
+                    WarningCount = 0,
+                    Issues =
+                    [
+                        new ReconciliationIssueDto
+                        {
+                            Code =
+                                "MISSING_PAYROLL",
+                            Severity =
+                                "Error",
+                            Category =
+                                "MissingPayroll",
+                            Message =
+                                $"No payroll record found for active employee.",
+                            EmployeeId =
+                                missing.Id,
+                            EmployeeName =
+                                missing.Name,
+                        }
+                    ],
+                });
+        }
+
+        // ── Duplicate employee issues (extra payroll rows) ─
+        foreach (var dup in duplicateGroups)
+        {
+            foreach (var extraPayroll in
+                payrolls
+                    .Where(x =>
+                        x.EmployeeId ==
+                        dup.EmployeeId)
+                    .Skip(1))
+            {
+                allIssues.Add(
+                    new ReconciliationIssueDto
+                    {
+                        Code =
+                            "DUPLICATE_PAYROLL",
+                        Severity = "Error",
+                        Category =
+                            "DuplicatePayroll",
+                        Message =
+                            $"Duplicate payroll record (PayrollId={extraPayroll.Id}) for employee {dup.Names}.",
+                        EmployeeId =
+                            dup.EmployeeId,
+                        EmployeeName =
+                            dup.Names,
+                        PayrollId =
+                            extraPayroll.Id,
+                    });
+            }
+        }
+
+        // ── Aggregate totals ───────────────────────────────
+        var matchedCount =
+            employeeItems
+                .Count(x =>
+                    x.ReconciliationStatus ==
+                    "Reconciled");
+
+        var mismatchedCount =
+            employeeItems
+                .Count(x =>
+                    x.ReconciliationStatus !=
+                    "Reconciled" &&
+                    x.PayrollId.HasValue);
+
+        var summary =
+            new PayrollReconciliationSummaryDto
+        {
+            TotalExpectedEmployees =
+                activeEmployeeIds.Count,
+            TotalPayrollRecords =
+                payrolls.Count,
+            MatchedCount =
+                matchedCount,
+            MismatchedCount =
+                mismatchedCount,
+            MissingRecordsCount =
+                missingEmployeeIds.Count,
+            DuplicateRecordsCount =
+                duplicateGroups.Count,
+            TotalErrors =
+                allIssues
+                    .Count(x =>
+                        x.Severity ==
+                        "Error"),
+            TotalWarnings =
+                allIssues
+                    .Count(x =>
+                        x.Severity ==
+                        "Warning"),
+            AggregateGrossSalary =
+                payrolls
+                    .Sum(x =>
+                        x.GrossSalary),
+            AggregateAllowances =
+                payrolls
+                    .Sum(x =>
+                        x.TotalAllowances),
+            AggregateOvertime =
+                payrolls
+                    .Sum(x =>
+                        x.TotalOvertime),
+            AggregateDeductions =
+                payrolls
+                    .Sum(x =>
+                        x.TotalDeductions),
+            AggregateNetSalary =
+                payrolls
+                    .Sum(x =>
+                        x.NetSalary),
+            AggregateBankTransferAmount =
+                payrolls
+                    .Sum(x =>
+                        x.NetSalary),
+        };
+
+        var result =
+            new PayrollReconciliationResultDto
+            {
+                PeriodId =
+                    period.Id,
+                PeriodName =
+                    $"{period.Month}/{period.Year}",
+                PeriodStatus =
+                    period.Status,
+                Summary =
+                    summary,
+                Employees =
+                    employeeItems
+                        .OrderBy(x =>
+                            x.Department)
+                        .ThenBy(x =>
+                            x.EmployeeName)
+                        .ToList(),
+                Issues =
+                    allIssues,
+                ReconciledAt =
+                    DateTime.UtcNow,
+            };
+
+        return Result<PayrollReconciliationResultDto>
+            .Succeeded(result);
+    }
+
+    public async Task<Result<PayrollComparisonResultDto>> GetPayrollComparisonAsync(
+        PayrollComparisonFilterDto filter,
+        CancellationToken cancellationToken = default)
+    {
+        if (filter.BasePeriodId == filter.ComparisonPeriodId)
+        {
+            return Result<PayrollComparisonResultDto>.Failure(
+                "Base period and comparison period must be different.");
+        }
+
+        var basePeriod = await _context.PayrollPeriods
+            .AsNoTracking()
+            .Where(x => x.Id == filter.BasePeriodId)
+            .Select(x => new { x.Id, x.Year, x.Month, x.Status })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (basePeriod == null)
+        {
+            return Result<PayrollComparisonResultDto>.Failure(
+                "Base payroll period was not found.");
+        }
+
+        var comparisonPeriod = await _context.PayrollPeriods
+            .AsNoTracking()
+            .Where(x => x.Id == filter.ComparisonPeriodId)
+            .Select(x => new { x.Id, x.Year, x.Month, x.Status })
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (comparisonPeriod == null)
+        {
+            return Result<PayrollComparisonResultDto>.Failure(
+                "Comparison payroll period was not found.");
+        }
+
+        var basePayrollsQuery = _context.Payrolls
+            .AsNoTracking()
+            .Where(x => x.PayrollPeriodId == filter.BasePeriodId);
+
+        var comparisonPayrollsQuery = _context.Payrolls
+            .AsNoTracking()
+            .Where(x => x.PayrollPeriodId == filter.ComparisonPeriodId);
+
+        if (filter.DepartmentId.HasValue)
+        {
+            basePayrollsQuery = basePayrollsQuery.Where(x =>
+                x.Employee.DepartmentId == filter.DepartmentId.Value);
+            comparisonPayrollsQuery = comparisonPayrollsQuery.Where(x =>
+                x.Employee.DepartmentId == filter.DepartmentId.Value);
+        }
+
+        var basePayrolls = await basePayrollsQuery
+            .Select(x => new
+            {
+                x.EmployeeId,
+                EmployeeName = x.Employee.User.FullName,
+                Department = x.Employee.Department.NameEn,
+                x.GrossSalary,
+                x.TotalAllowances,
+                x.TotalOvertime,
+                x.TotalDeductions,
+                x.NetSalary,
+            })
+            .ToListAsync(cancellationToken);
+
+        var comparisonPayrolls = await comparisonPayrollsQuery
+            .Select(x => new
+            {
+                x.EmployeeId,
+                EmployeeName = x.Employee.User.FullName,
+                Department = x.Employee.Department.NameEn,
+                x.GrossSalary,
+                x.TotalAllowances,
+                x.TotalOvertime,
+                x.TotalDeductions,
+                x.NetSalary,
+            })
+            .ToListAsync(cancellationToken);
+
+        var baseEmployeeIds = basePayrolls.Select(x => x.EmployeeId).ToHashSet();
+        var comparisonEmployeeIds = comparisonPayrolls.Select(x => x.EmployeeId).ToHashSet();
+
+        var commonEmployeeIds = baseEmployeeIds.Intersect(comparisonEmployeeIds).ToHashSet();
+        var addedEmployeeIds = comparisonEmployeeIds.Except(baseEmployeeIds).ToHashSet();
+        var removedEmployeeIds = baseEmployeeIds.Except(comparisonEmployeeIds).ToHashSet();
+
+        var baseDict = basePayrolls.ToDictionary(x => x.EmployeeId);
+        var comparisonDict = comparisonPayrolls.ToDictionary(x => x.EmployeeId);
+
+        var baseGross = basePayrolls.Sum(x => x.GrossSalary);
+        var baseAllowances = basePayrolls.Sum(x => x.TotalAllowances);
+        var baseOvertime = basePayrolls.Sum(x => x.TotalOvertime);
+        var baseDeductions = basePayrolls.Sum(x => x.TotalDeductions);
+        var baseNet = basePayrolls.Sum(x => x.NetSalary);
+
+        var compGross = comparisonPayrolls.Sum(x => x.GrossSalary);
+        var compAllowances = comparisonPayrolls.Sum(x => x.TotalAllowances);
+        var compOvertime = comparisonPayrolls.Sum(x => x.TotalOvertime);
+        var compDeductions = comparisonPayrolls.Sum(x => x.TotalDeductions);
+        var compNet = comparisonPayrolls.Sum(x => x.NetSalary);
+
+        var metrics = new List<PayrollComparisonMetricDto>
+        {
+            BuildMetric("Employees Count", basePayrolls.Count, comparisonPayrolls.Count),
+            BuildMetric("Gross Salary", baseGross, compGross),
+            BuildMetric("Total Allowances", baseAllowances, compAllowances),
+            BuildMetric("Total Overtime", baseOvertime, compOvertime),
+            BuildMetric("Total Deductions", baseDeductions, compDeductions),
+            BuildMetric("Net Salary", baseNet, compNet),
+        };
+
+        var employeeComparisons = new List<PayrollComparisonEmployeeDto>();
+
+        foreach (var empId in commonEmployeeIds)
+        {
+            var b = baseDict[empId];
+            var c = comparisonDict[empId];
+
+            var grossVar = c.GrossSalary - b.GrossSalary;
+            var allowVar = c.TotalAllowances - b.TotalAllowances;
+            var otVar = c.TotalOvertime - b.TotalOvertime;
+            var dedVar = c.TotalDeductions - b.TotalDeductions;
+            var netVar = c.NetSalary - b.NetSalary;
+            var netPct = b.NetSalary != 0
+                ? Math.Round(netVar / Math.Abs(b.NetSalary) * 100, 2)
+                : (decimal?)null;
+
+            var status = (grossVar != 0 || allowVar != 0 || otVar != 0 || dedVar != 0 || netVar != 0)
+                ? "Changed"
+                : "Unchanged";
+
+            employeeComparisons.Add(new PayrollComparisonEmployeeDto
+            {
+                EmployeeId = empId,
+                EmployeeName = b.EmployeeName,
+                Department = b.Department,
+                ComparisonStatus = status,
+                BaseGrossSalary = b.GrossSalary,
+                ComparisonGrossSalary = c.GrossSalary,
+                GrossSalaryVariance = grossVar,
+                BaseTotalAllowances = b.TotalAllowances,
+                ComparisonTotalAllowances = c.TotalAllowances,
+                AllowancesVariance = allowVar,
+                BaseTotalOvertime = b.TotalOvertime,
+                ComparisonTotalOvertime = c.TotalOvertime,
+                OvertimeVariance = otVar,
+                BaseTotalDeductions = b.TotalDeductions,
+                ComparisonTotalDeductions = c.TotalDeductions,
+                DeductionsVariance = dedVar,
+                BaseNetSalary = b.NetSalary,
+                ComparisonNetSalary = c.NetSalary,
+                NetSalaryVariance = netVar,
+                NetSalaryPercentageVariance = netPct,
+            });
+        }
+
+        foreach (var empId in addedEmployeeIds)
+        {
+            var c = comparisonDict[empId];
+            employeeComparisons.Add(new PayrollComparisonEmployeeDto
+            {
+                EmployeeId = empId,
+                EmployeeName = c.EmployeeName,
+                Department = c.Department,
+                ComparisonStatus = "Added",
+                ComparisonGrossSalary = c.GrossSalary,
+                ComparisonTotalAllowances = c.TotalAllowances,
+                ComparisonTotalOvertime = c.TotalOvertime,
+                ComparisonTotalDeductions = c.TotalDeductions,
+                ComparisonNetSalary = c.NetSalary,
+            });
+        }
+
+        foreach (var empId in removedEmployeeIds)
+        {
+            var b = baseDict[empId];
+            employeeComparisons.Add(new PayrollComparisonEmployeeDto
+            {
+                EmployeeId = empId,
+                EmployeeName = b.EmployeeName,
+                Department = b.Department,
+                ComparisonStatus = "Removed",
+                BaseGrossSalary = b.GrossSalary,
+                BaseTotalAllowances = b.TotalAllowances,
+                BaseTotalOvertime = b.TotalOvertime,
+                BaseTotalDeductions = b.TotalDeductions,
+                BaseNetSalary = b.NetSalary,
+            });
+        }
+
+        employeeComparisons = employeeComparisons
+            .OrderBy(x => x.ComparisonStatus == "Removed" ? 0 : x.ComparisonStatus == "Added" ? 1 : x.ComparisonStatus == "Changed" ? 2 : 3)
+            .ThenBy(x => x.Department)
+            .ThenBy(x => x.EmployeeName)
+            .ToList();
+
+        var changedCount = employeeComparisons.Count(x => x.ComparisonStatus == "Changed");
+        var unchangedCount = employeeComparisons.Count(x => x.ComparisonStatus == "Unchanged");
+
+        var result = new PayrollComparisonResultDto
+        {
+            BasePeriod = new PayrollComparisonPeriodDto
+            {
+                PeriodId = basePeriod.Id,
+                PeriodName = $"{basePeriod.Month}/{basePeriod.Year}",
+                Year = basePeriod.Year,
+                Month = basePeriod.Month,
+                EmployeesCount = basePayrolls.Count,
+            },
+            ComparisonPeriod = new PayrollComparisonPeriodDto
+            {
+                PeriodId = comparisonPeriod.Id,
+                PeriodName = $"{comparisonPeriod.Month}/{comparisonPeriod.Year}",
+                Year = comparisonPeriod.Year,
+                Month = comparisonPeriod.Month,
+                EmployeesCount = comparisonPayrolls.Count,
+            },
+            AggregateMetrics = metrics,
+            EmployeeComparisons = employeeComparisons,
+            Summary = new PayrollComparisonSummaryDto
+            {
+                AddedEmployeesCount = addedEmployeeIds.Count,
+                RemovedEmployeesCount = removedEmployeeIds.Count,
+                ChangedEmployeesCount = changedCount,
+                UnchangedEmployeesCount = unchangedCount,
+                TotalCommonEmployees = commonEmployeeIds.Count,
+            },
+            ComparedAt = DateTime.UtcNow,
+        };
+
+        return Result<PayrollComparisonResultDto>.Succeeded(result);
+    }
+
+    private static PayrollComparisonMetricDto BuildMetric(string name, decimal baseVal, decimal compVal)
+    {
+        var absoluteVariance = compVal - baseVal;
+        decimal? percentageVariance = baseVal != 0
+            ? Math.Round(absoluteVariance / Math.Abs(baseVal) * 100, 2)
+            : null;
+
+        return new PayrollComparisonMetricDto
+        {
+            MetricName = name,
+            BaseValue = baseVal,
+            ComparisonValue = compVal,
+            AbsoluteVariance = absoluteVariance,
+            PercentageVariance = percentageVariance,
+        };
+    }
 }

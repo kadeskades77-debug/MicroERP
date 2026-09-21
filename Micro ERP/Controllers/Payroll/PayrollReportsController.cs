@@ -220,6 +220,46 @@ public class PayrollReportsController : ControllerBase
         return Ok(result);
     }
 
+    // =========================================================
+    // Payroll Reconciliation
+    // =========================================================
+
+    [HttpGet("reconciliation")]
+    public async Task<IActionResult> GetReconciliation(
+    [FromQuery] PayrollReconciliationFilterDto filter,
+    CancellationToken cancellationToken)
+    {
+        var result =
+            await _queries.GetPayrollReconciliationAsync(
+                filter,
+                cancellationToken);
+
+        if (!result.Success)
+            return BadRequest(result);
+
+        return Ok(result);
+    }
+
+    // =========================================================
+    // Payroll Comparison
+    // =========================================================
+
+    [HttpGet("comparison")]
+    public async Task<IActionResult> GetComparison(
+    [FromQuery] PayrollComparisonFilterDto filter,
+    CancellationToken cancellationToken)
+    {
+        var result =
+            await _queries.GetPayrollComparisonAsync(
+                filter,
+                cancellationToken);
+
+        if (!result.Success)
+            return BadRequest(result);
+
+        return Ok(result);
+    }
+
     //======================== ExportPayroll ================
 
     [HttpGet("export/payroll-summary")]
@@ -537,7 +577,7 @@ public class PayrollReportsController : ControllerBase
 
         return File(
      file,
-     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+     "application/pdf",
      fileName);
 
     }

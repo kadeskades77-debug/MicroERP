@@ -144,4 +144,24 @@ public class PayrollQueriesController : ControllerBase
 
         return Ok(result);
     }
+
+
+    [HttpGet("validate/{periodId:int}")]
+    [Authorize(Policy = HRPermissions.Payroll.View)]
+    public async Task<IActionResult> Validate(
+        int periodId,
+        CancellationToken cancellationToken)
+    {
+        var result =
+            await _payrollQueries.ValidatePeriodAsync(
+                periodId,
+                cancellationToken);
+
+
+        if (!result.Success)
+            return BadRequest(result);
+
+
+        return Ok(result);
+    }
 }

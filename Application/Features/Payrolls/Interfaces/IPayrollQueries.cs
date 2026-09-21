@@ -43,4 +43,8 @@ public interface IPayrollQueries
     //كشف راتب موظف واحد.
     Task<Result<PayslipDto>> GetPayslipAsync(int payrollId,
     CancellationToken cancellationToken);
+
+    Task<Result<PayrollValidationResultDto>> ValidatePeriodAsync(
+        int periodId,
+        CancellationToken cancellationToken);
 }

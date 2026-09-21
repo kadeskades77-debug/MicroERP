@@ -33,21 +33,19 @@ namespace MicroERP.Domin.Entities.Policies
         // -------------------------
 
         // هل يطبق خصم نصف الدوام
+    // هل يطبق خصم الحضور الجزئي؟
         public bool EnablePartialAttendanceDeduction { get; set; }
 
-        // طريقة الخصم
-        public PartialAttendanceCalculationType PartialAttendanceCalculationType { get; set; }
+// طريقة حساب خصم الحضور الجزئي
+         public PartialAttendanceCalculationType PartialAttendanceCalculationType { get; set; }
 
-        // إذا كانت بالنسب المئوية
-        public decimal? PartialAttendancePercentage { get; set; }
+// إذا كانت الطريقة ByPercentage
+      public decimal PartialAttendanceWithPermissionPercentage { get; set; }
+      public decimal PartialAttendanceWithoutPermissionPercentage { get; set; }
 
-        // إذا كانت بالأيام
-        public decimal PartialAttendanceDeductionFactor { get; set; }
-
-        public decimal PartialAttendanceWithPermissionPercentage { get; set; }
-
-        public decimal PartialAttendanceWithoutPermissionPercentage { get; set; }
-
+// إذا كانت الطريقة ByDay
+       public decimal PartialAttendanceWithPermissionDeductionFactor { get; set; }
+        public decimal PartialAttendanceWithoutPermissionDeductionFactor { get; set; } 
         // السياسة الافتراضية
         public bool IsDefault { get; set; }
     }

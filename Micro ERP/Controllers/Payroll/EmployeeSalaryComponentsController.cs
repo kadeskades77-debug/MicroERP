@@ -21,6 +21,21 @@ public class EmployeeSalaryComponentsController : ControllerBase
     }
 
 
+    [HttpGet("employee/{employeeId:int}")]
+    [Authorize(
+        Policy = HRPermissions.Payroll.View)]
+    public async Task<IActionResult> GetByEmployeeId(
+        int employeeId,
+        CancellationToken cancellationToken)
+    {
+        var result =
+            await _service.GetByEmployeeIdAsync(
+                employeeId,
+                cancellationToken);
+
+        return Ok(result);
+    }
+
 
     [HttpPost]
     [Authorize(
@@ -42,6 +57,28 @@ public class EmployeeSalaryComponentsController : ControllerBase
         return Ok(result);
     }
 
+
+    [HttpPut("{id:int}")]
+    [Authorize(
+        Policy = HRPermissions.Payroll.Update)]
+    public async Task<IActionResult> Update(
+        int id,
+        UpdateEmployeeSalaryComponentDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result =
+            await _service.UpdateAsync(
+                id,
+                dto,
+                cancellationToken);
+
+
+        if (!result.Success)
+            return BadRequest(result);
+
+
+        return Ok(result);
+    }
 
 
     [HttpDelete("{id:int}")]
