@@ -702,4 +702,61 @@ public async Task<Result> ChangeEmailAsync(ChangeEmailDto dto)
 
         return Result.Succeeded("User updated successfully.");
     }
+
+
+    //================ CHANGE USER NAME =================
+
+    public async Task<Result> ChangeUserNameAsync(
+        string userId,
+        ChangeUserNameDto dto,
+        CancellationToken cancellationToken = default)
+    {
+        var user = await _userManager.FindByIdAsync(userId);
+
+        if (user is null)
+            return Result.Failure("User not found.");
+
+        var newUserName = dto.UserName.Trim();
+
+        if (string.Equals(
+                user.UserName,
+                newUserName,
+                StringComparison.Ordinal))
+        {
+            return Result.Succeeded(
+                "Username is unchanged.");
+        }
+
+        var oldUserName = user.UserName;
+
+        user.UserName = newUserName;
+
+        var result = await _userManager.UpdateAsync(user);
+
+        if (!result.Succeeded)
+        {
+            return Result.Failure(
+                string.Join(", ",
+                    result.Errors.Select(x => x.Description)));
+        }
+
+        await _auditService.LogAsync(
+            AuditActions.ChangeUserName,
+            nameof(ApplicationUser),
+            user.Id,
+            new
+            {
+                UserName = oldUserName
+            },
+            new
+            {
+                UserName = user.UserName
+            },
+            cancellationToken);
+
+        await _context.SaveChangesAsync(cancellationToken);
+
+        return Result.Succeeded(
+            "Username changed successfully.");
+    }
 }

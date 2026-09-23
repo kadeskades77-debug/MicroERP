@@ -1,3 +1,4 @@
+using MicroERP.Application.Authorization.Permissions;
 using MicroERP.Application.Features.WorkforceHistory.DTOs;
 using MicroERP.Application.Features.WorkforceHistory.Interfaces;
 using Microsoft.AspNetCore.Authorization;

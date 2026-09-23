@@ -22,5 +22,6 @@ namespace MicroERP.Application.Features.Authorization.Auth.Interfaces
         Task<Result<UserDetailDto>> GetUserByIdAsync(string userId, CancellationToken cancellationToken = default);
         Task<Result<CreateUserResultDto>> CreateUserAsync(CreateUserDto dto, CancellationToken cancellationToken = default);
         Task<Result> UpdateUserAsync(string userId, UpdateUserDto dto, CancellationToken cancellationToken = default);
+        Task<Result> ChangeUserNameAsync(string userId, ChangeUserNameDto dto, CancellationToken cancellationToken = default);
     }
 }

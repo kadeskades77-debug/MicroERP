@@ -8,6 +8,7 @@ using MicroERP.Domin.Entities.Payrolls;
 using MicroERP.Domin.Entities.Policies;
 using MicroERP.Domin.Entities.Notifications;
 using MicroERP.Domin.Entities.Ticketing;
+using MicroERP.Domin.Entities.Recruitment;
 using MicroERP.Domin.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -72,6 +73,13 @@ namespace MicroERP.Application.Common.Interfaces
          DbSet<TicketHistory> TicketHistories { get; }
         DbSet<Notification> Notifications { get; }
         DbSet<WorkforceHistory> WorkforceHistories { get; }
+        DbSet<JobVacancy> JobVacancies { get; }
+        DbSet<Candidate> Candidates { get; }
+        DbSet<JobApplication> JobApplications { get; }
+        DbSet<Interview> Interviews { get; }
+        DbSet<InterviewEvaluation> InterviewEvaluations { get; }
+        DbSet<JobOffer> JobOffers { get; }
+        DbSet<ApplicationHistory> ApplicationHistories { get; }
         DatabaseFacade Database { get; }
         Task<int> SaveChangesAsync(
             CancellationToken cancellationToken = default);

@@ -1,4 +1,5 @@
-﻿using MicroERP.Application.Features.Documents.LeaveDocuments.DTOS;
+﻿using MicroERP.Application.Authorization.Permissions;
+using MicroERP.Application.Features.Documents.LeaveDocuments.DTOS;
 using MicroERP.Application.Features.Documents.LeaveDocuments.Interfaces;
 using MicroERP.Application.Common.Files.Interfaces;
 using MicroERP.Domin.Enums;

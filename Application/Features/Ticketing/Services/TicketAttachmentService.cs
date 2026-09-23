@@ -359,6 +359,35 @@ public async Task<Result<TicketAttachmentDto>> UploadAsync(
         }
 
         // =====================================================
+        // Ticket Status
+        // =====================================================
+
+        var ticketStatus =
+            await _context.Tickets
+                .AsNoTracking()
+                .Where(x => x.Id == attachment.TicketId)
+                .Select(x => (TicketStatus?)x.Status)
+                .FirstOrDefaultAsync(ct);
+
+        if (ticketStatus is null)
+        {
+            return Result.Failure(
+                "Ticket not found.");
+        }
+
+        if (ticketStatus.Value == TicketStatus.Closed)
+        {
+            return Result.Failure(
+                "Attachments on closed tickets cannot be deleted.");
+        }
+
+        if (ticketStatus.Value == TicketStatus.Cancelled)
+        {
+            return Result.Failure(
+                "Attachments on cancelled tickets cannot be deleted.");
+        }
+
+        // =====================================================
         // Old Values
         // =====================================================
 
@@ -387,7 +416,7 @@ public async Task<Result<TicketAttachmentDto>> UploadAsync(
         // =====================================================
 
         var fileResult =
-             _fileStorage.DeleteFileAsync(
+            await _fileStorage.DeleteFileAsync(
                 attachment.FilePath,
                 ct);
 
@@ -415,7 +444,7 @@ public async Task<Result<TicketAttachmentDto>> UploadAsync(
         // Result
         // =====================================================
 
-        if (!fileResult.IsCompletedSuccessfully)
+        if (!fileResult.Success)
         {
             return Result.Succeeded(
                 "Attachment deleted from the system, but the physical file could not be removed.");
@@ -426,6 +455,55 @@ public async Task<Result<TicketAttachmentDto>> UploadAsync(
     }
 
   
+
+
+    // =========================================================
+    // Download
+    // =========================================================
+
+    public async Task<Result<FileStreamResult>> DownloadAsync(
+        int id,
+        CancellationToken ct = default)
+    {
+        if (id <= 0)
+        {
+            return Result<FileStreamResult>.Failure(
+                "Invalid attachment ID.");
+        }
+
+        var attachment =
+            await _context.TicketAttachments
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    x => x.Id == id && !x.IsDeleted,
+                    ct);
+
+        if (attachment is null)
+        {
+            return Result<FileStreamResult>.Failure(
+                "Attachment not found.");
+        }
+
+        var fileResult =
+            await _fileStorage.GetFileAsync(
+                attachment.FilePath,
+                ct);
+
+        if (!fileResult.Success)
+        {
+            return Result<FileStreamResult>.Failure(
+                fileResult.Message);
+        }
+
+        var streamResult = fileResult.Data;
+        var downloadResult = new FileStreamResult(
+            streamResult.Stream,
+            streamResult.ContentType,
+            attachment.FileName);
+
+        return Result<FileStreamResult>.Succeeded(
+            downloadResult);
+    }
 
 }
 

@@ -1,4 +1,5 @@
-﻿using MicroERP.Application.Common.Extensions;
+﻿using MicroERP.Application.Authorization.Permissions;
+using MicroERP.Application.Common.Extensions;
 using MicroERP.Application.Features.Leaves.EmployeeSpecialLeaves.DTOs;
 using MicroERP.Application.Features.Leaves.EmployeeSpecialLeaves.Interfaces;
 using Microsoft.AspNetCore.Authorization;

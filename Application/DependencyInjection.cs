@@ -54,6 +54,28 @@ using MicroERP.Application.Features.Payrolls.Services.Calculators;
 using MicroERP.Application.Features.Positions.Interfaces;
 using MicroERP.Application.Features.Positions.Queries;
 using MicroERP.Application.Features.Positions.Services;
+using MicroERP.Application.Features.Recruitment.Applications.Interfaces;
+using MicroERP.Application.Features.Recruitment.Applications.Queries;
+using MicroERP.Application.Features.Recruitment.Applications.Services;
+using MicroERP.Application.Features.Recruitment.BackgroundJobs;
+using MicroERP.Application.Features.Recruitment.BackgroundJobs.Services;
+using MicroERP.Application.Features.Recruitment.Candidates.Interfaces;
+using MicroERP.Application.Features.Recruitment.Candidates.Queries;
+using MicroERP.Application.Features.Recruitment.Candidates.Services;
+using MicroERP.Application.Features.Recruitment.Hiring.Interfaces;
+using MicroERP.Application.Features.Recruitment.Hiring.Services;
+using MicroERP.Application.Features.Recruitment.Interviews.Interfaces;
+using MicroERP.Application.Features.Recruitment.Interviews.Queries;
+using MicroERP.Application.Features.Recruitment.Interviews.Services;
+using MicroERP.Application.Features.Recruitment.JobOffers.Interfaces;
+using MicroERP.Application.Features.Recruitment.JobOffers.Queries;
+using MicroERP.Application.Features.Recruitment.JobOffers.Services;
+using MicroERP.Application.Features.Recruitment.JobVacancies.Interfaces;
+using MicroERP.Application.Features.Recruitment.JobVacancies.Queries;
+using MicroERP.Application.Features.Recruitment.JobVacancies.Services;
+using MicroERP.Application.Features.Recruitment.Reports.Interfaces;
+using MicroERP.Application.Features.Recruitment.Reports.Queries;
+using MicroERP.Application.Features.Recruitment.Reports.Services;
 using MicroERP.Application.Features.WorkforceHistory.Interfaces;
 using MicroERP.Application.Features.WorkforceHistory.Queries;
 using MicroERP.Application.Features.WorkforceHistory.Services;
@@ -190,6 +212,27 @@ public static class DependencyInjection
 
         services.AddScoped<INotificationService, NotificationService>();
         services.AddScoped<INotificationRecipientResolver, NotificationRecipientResolver>();
+
+        #endregion
+
+        #region Recruitment
+
+        services.AddScoped<IJobVacancyService, JobVacancyService>();
+        services.AddScoped<IJobVacancyQueries, JobVacancyQueries>();
+        services.AddScoped<ICandidateService, CandidateService>();
+        services.AddScoped<ICandidateQueries, CandidateQueries>();
+        services.AddScoped<IJobApplicationService, JobApplicationService>();
+        services.AddScoped<IJobApplicationQueries, JobApplicationQueries>();
+        services.AddScoped<IInterviewService, InterviewService>();
+        services.AddScoped<IInterviewQueries, InterviewQueries>();
+        services.AddScoped<IInterviewEvaluationService, InterviewEvaluationService>();
+        services.AddScoped<IJobOfferService, JobOfferService>();
+        services.AddScoped<IJobOfferQueries, JobOfferQueries>();
+        services.AddScoped<IHiringService, HiringService>();
+        services.AddScoped<IRecruitmentExpirationService, RecruitmentExpirationService>();
+        services.AddScoped<IRecruitmentReportQueries, RecruitmentReportQueries>();
+        services.AddScoped<IRecruitmentReportExcelExportService, RecruitmentReportExcelExportService>();
+        services.AddScoped<IRecruitmentReportPdfService, RecruitmentReportPdfService>();
 
         #endregion
 

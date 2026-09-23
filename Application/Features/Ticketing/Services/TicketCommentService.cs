@@ -330,13 +330,19 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
         }
 
         // =====================================================
-        // Closed Ticket
+        // Closed or Cancelled Ticket
         // =====================================================
 
         if (ticket.Status == TicketStatus.Closed)
         {
             return Result<TicketCommentDto>.Failure(
                 "Comments on closed tickets cannot be modified.");
+        }
+
+        if (ticket.Status == TicketStatus.Cancelled)
+        {
+            return Result<TicketCommentDto>.Failure(
+                "Comments on cancelled tickets cannot be modified.");
         }
 
         // =====================================================
@@ -490,6 +496,35 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
         {
             return Result.Failure(
                 "You can only delete your own comments.");
+        }
+
+        // =====================================================
+        // Get Ticket Status
+        // =====================================================
+
+        var ticketStatus =
+            await _context.Tickets
+                .AsNoTracking()
+                .Where(x => x.Id == comment.TicketId)
+                .Select(x => (TicketStatus?)x.Status)
+                .FirstOrDefaultAsync(ct);
+
+        if (ticketStatus is null)
+        {
+            return Result.Failure(
+                "Ticket not found.");
+        }
+
+        if (ticketStatus.Value == TicketStatus.Closed)
+        {
+            return Result.Failure(
+                "Comments on closed tickets cannot be deleted.");
+        }
+
+        if (ticketStatus.Value == TicketStatus.Cancelled)
+        {
+            return Result.Failure(
+                "Comments on cancelled tickets cannot be deleted.");
         }
 
         // =====================================================

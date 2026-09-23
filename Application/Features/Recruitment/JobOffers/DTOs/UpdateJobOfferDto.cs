@@ -1,0 +1,14 @@
+namespace MicroERP.Application.Features.Recruitment.JobOffers.DTOs;
+
+public class UpdateJobOfferDto
+{
+    public decimal Salary { get; set; }
+
+    public DateTime StartDate { get; set; }
+
+    public DateTime ExpiryDate { get; set; }
+
+    public string? Benefits { get; set; }
+
+    public string? TermsNotes { get; set; }
+}

@@ -26,6 +26,8 @@ public static class AuditActions
 
     public const string ChangeEmail = nameof(ChangeEmail);
 
+    public const string ChangeUserName = nameof(ChangeUserName);
+
     public const string Lock = nameof(Lock);
 
     public const string Unlock = nameof(Unlock);

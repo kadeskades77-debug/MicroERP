@@ -1,4 +1,5 @@
-﻿using MicroERP.Application.Features.EmployeeAttendance.Attendance.DTOs;
+﻿using MicroERP.Application.Authorization.Permissions;
+using MicroERP.Application.Features.EmployeeAttendance.Attendance.DTOs;
 using MicroERP.Application.Features.EmployeeAttendance.Attendance.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;

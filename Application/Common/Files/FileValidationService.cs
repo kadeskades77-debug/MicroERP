@@ -133,27 +133,26 @@ public class FileValidationService : IFileValidationService
         // Validate File Signature
         // =========================================================
 
-        if (!FileSignatures.Signatures
+        if (FileSignatures.Signatures
             .TryGetValue(
                 extension,
                 out var signatures))
         {
-            return Result.Failure(
-                "File signature validation is not supported " +
-                "for this file type.");
+            var signatureValid =
+                await ValidateSignatureAsync(
+                    file,
+                    signatures,
+                    cancellationToken);
+
+            if (!signatureValid)
+            {
+                return Result.Failure(
+                    "File content does not match its extension.");
+            }
         }
 
-        var signatureValid =
-            await ValidateSignatureAsync(
-                file,
-                signatures,
-                cancellationToken);
-
-        if (!signatureValid)
-        {
-            return Result.Failure(
-                "File content does not match its extension.");
-        }
+        // No signature catalog for this extension;
+        // extension + content-type checks above already apply.
 
 
         // =========================================================

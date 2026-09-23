@@ -13,6 +13,9 @@ public static class IdentityPermissions
         public const string ChangeEmail =
             "Identity.User.ChangeEmail";
 
+        public const string ChangeUserName =
+            "Identity.User.ChangeUserName";
+
         public const string Delete =
             "Identity.User.Delete";
     }

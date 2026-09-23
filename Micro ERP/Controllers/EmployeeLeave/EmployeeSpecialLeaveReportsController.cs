@@ -1,4 +1,5 @@
-﻿using MicroERP.Application.Features.Departments.Interfaces;
+﻿using MicroERP.Application.Authorization.Permissions;
+using MicroERP.Application.Features.Departments.Interfaces;
 using MicroERP.Application.Features.Employees.Interfaces;
 using MicroERP.Application.Features.Leaves.EmployeeSpecialLeaves.DTOs;
 using MicroERP.Application.Features.Leaves.EmployeeSpecialLeaves.Interfaces;

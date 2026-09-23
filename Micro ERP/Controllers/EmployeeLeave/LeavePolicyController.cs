@@ -1,3 +1,4 @@
+using MicroERP.Application.Authorization.Permissions;
 using MicroERP.Application.Features.Leaves.LeavePolicies.DTOs;
 using MicroERP.Application.Features.Leaves.LeavePolicies.Interfaces;
 using Microsoft.AspNetCore.Authorization;

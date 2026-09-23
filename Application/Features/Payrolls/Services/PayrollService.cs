@@ -12,7 +12,7 @@ using MicroERP.Domin.Entities.Payrolls;
 using MicroERP.Domin.Enums;
 using Microsoft.EntityFrameworkCore;
 using System.ComponentModel;
-using static HRPermissions;
+using static MicroERP.Application.Authorization.Permissions.HRPermissions;
 using Payroll = MicroERP.Domin.Entities.Payrolls.Payroll;
 
 namespace MicroERP.Application.Features.Payrolls.Services

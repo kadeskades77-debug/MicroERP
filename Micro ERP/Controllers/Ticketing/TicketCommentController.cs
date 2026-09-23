@@ -29,7 +29,7 @@ public class TicketCommentController : ControllerBase
 
 
     [HttpPut("{id:int}")]
-    [Authorize(Policy = TicketPermissions.Comment.Create)]
+    [Authorize(Policy = TicketPermissions.Comment.Update)]
     public async Task<IActionResult> UpdateAsync(
         int id,
         UpdateTicketCommentDto dto,

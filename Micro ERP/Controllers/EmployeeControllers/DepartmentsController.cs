@@ -1,4 +1,5 @@
 ﻿
+using MicroERP.Application.Authorization.Permissions;
 using MicroERP.Application.Features.Departments.DTOs;
 using MicroERP.Application.Features.Departments.Interfaces;
 using Microsoft.AspNetCore.Authorization;

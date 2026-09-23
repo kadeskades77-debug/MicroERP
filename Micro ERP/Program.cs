@@ -45,14 +45,7 @@ builder.Services.Configure<FileValidationSettings>(
 
 
 
-#region Application + Infrastructure
 
-builder.Services.AddApplication();
-
-builder.Services.AddInfrastructure(
-    builder.Configuration);
-
-#endregion
 
 
 
@@ -228,6 +221,11 @@ builder.Services.AddScoped<
 builder.Services.AddScoped<
     IPermissionDefinitionProvider,
     EmployeeDocumentsProvider>();
+
+
+builder.Services.AddScoped<
+    IMultiPermissionDefinitionProvider,
+    RecruitmentDefinitionProvider>();
 
 #endregion
 

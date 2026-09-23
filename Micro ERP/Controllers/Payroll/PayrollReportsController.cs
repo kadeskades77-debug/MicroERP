@@ -1,4 +1,5 @@
-﻿using MicroERP.Application.Features.Payrolls.Interfaces;
+﻿using MicroERP.Application.Authorization.Permissions;
+using MicroERP.Application.Features.Payrolls.Interfaces;
 using MicroERP.Application.Features.Payrolls.Reports.DTOs;
 using MicroERP.Application.Features.Payrolls.Reports.Helpers;
 using MicroERP.Application.Features.Payrolls.Reports.Interfaces;

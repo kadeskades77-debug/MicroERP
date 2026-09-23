@@ -1,4 +1,6 @@
-﻿public static class HRPermissions
+﻿namespace MicroERP.Application.Authorization.Permissions;
+
+public static class HRPermissions
 {
         // =========================================================
         // Employee

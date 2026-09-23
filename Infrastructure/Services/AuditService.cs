@@ -202,6 +202,7 @@ public class AuditService : IAuditService
                      x.Action == "Activate" ||
                      x.Action == "Deactivate" ||
                      x.Action == "ChangeEmail" ||
+                     x.Action == "ChangeUserName" ||
                      x.Action == "Lock" ||
                      x.Action == "Unlock")));
 

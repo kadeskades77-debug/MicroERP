@@ -1,4 +1,5 @@
-﻿using MicroERP.Application.Features.Departments.Interfaces;
+﻿using MicroERP.Application.Authorization.Permissions;
+using MicroERP.Application.Features.Departments.Interfaces;
 using MicroERP.Application.Features.EmployeeAttendance.Attendance.DTOs.Overtime;
 using MicroERP.Application.Features.EmployeeAttendance.Attendance.Interfaces;
 using MicroERP.Application.Features.Employees.Interfaces;

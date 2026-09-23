@@ -1,4 +1,5 @@
-﻿using MicroERP.Application.Features.Payrolls.SalaryComponents.DTOs;
+﻿using MicroERP.Application.Authorization.Permissions;
+using MicroERP.Application.Features.Payrolls.SalaryComponents.DTOs;
 using MicroERP.Application.Features.Payrolls.SalaryComponents.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;

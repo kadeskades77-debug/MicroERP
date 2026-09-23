@@ -47,4 +47,19 @@ public class TicketAttachmentController : ControllerBase
         var result = await _service.DeleteAsync(id, ct);
         return result.Success ? Ok(result) : BadRequest(result);
     }
+
+    [HttpGet("{id:int}/download")]
+    [Authorize(Policy = TicketPermissions.Attachment.Download)]
+    public async Task<IActionResult> Download(
+        int id,
+        CancellationToken ct)
+    {
+        var result = await _service.DownloadAsync(id, ct);
+
+        if (!result.Success || result.Data is null)
+            return NotFound(result);
+
+        var fileStream = result.Data;
+        return File(fileStream.Stream, fileStream.ContentType, fileStream.FileName);
+    }
 }

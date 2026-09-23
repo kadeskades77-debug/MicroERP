@@ -59,6 +59,13 @@ public class IdentityDefinitionProvider
 
         yield return new(
             "User",
+            IdentityPermissions.User.ChangeUserName,
+            "Change User Username",
+            "Allows changing the username of system users."
+        );
+
+        yield return new(
+            "User",
             IdentityPermissions.User.Delete,
             "Delete Users",
             "Allows deleting system users."

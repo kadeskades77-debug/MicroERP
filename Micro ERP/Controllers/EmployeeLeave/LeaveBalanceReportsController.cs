@@ -1,4 +1,5 @@
-﻿using MicroERP.Application.Features.Leaves.EmployeeLeaveBalances.DTOs;
+﻿using MicroERP.Application.Authorization.Permissions;
+using MicroERP.Application.Features.Leaves.EmployeeLeaveBalances.DTOs;
 using MicroERP.Application.Features.Leaves.EmployeeLeaveBalances.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;

@@ -10,6 +10,7 @@ using MicroERP.Domin.Entities.Payrolls;
 using MicroERP.Domin.Entities.Policies;
 using MicroERP.Domin.Entities.Notifications;
 using MicroERP.Domin.Entities.Ticketing;
+using MicroERP.Domin.Entities.Recruitment;
 using MicroERP.Domin.Identity;
 using MicroERP.Persistence.Seed;
 using Microsoft.AspNetCore.Identity;
@@ -17,6 +18,8 @@ using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using System.Linq.Expressions;
+
+namespace MicroERP.Persistence;
 
 public class ApplicationDbContext
     : IdentityDbContext<ApplicationUser, ApplicationRole, string>,
@@ -196,4 +199,18 @@ public class ApplicationDbContext
     public DbSet<Notification> Notifications { get; set; } = null!;
 
     public DbSet<WorkforceHistory> WorkforceHistories { get; set; } = null!;
+
+    public DbSet<JobVacancy> JobVacancies { get; set; } = null!;
+
+    public DbSet<Candidate> Candidates { get; set; } = null!;
+
+    public DbSet<JobApplication> JobApplications { get; set; } = null!;
+
+    public DbSet<Interview> Interviews { get; set; } = null!;
+
+    public DbSet<InterviewEvaluation> InterviewEvaluations { get; set; } = null!;
+
+    public DbSet<JobOffer> JobOffers { get; set; } = null!;
+
+    public DbSet<ApplicationHistory> ApplicationHistories { get; set; } = null!;
 }

@@ -89,6 +89,10 @@ public static class DependencyInjection
 
         services.AddHostedService<EvaluationPeriodAutoCloseJob>();
 
+        // Recruitment Expiration Background Job
+
+        services.AddHostedService<RecruitmentExpirationJob>();
+
 
         return services;
     }

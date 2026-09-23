@@ -197,4 +197,15 @@ public class AuthController : BaseApiController
         return HandleResult(
             await _authService.UpdateUserAsync(userId, dto, cancellationToken));
     }
+
+    [HttpPut("users/{userId}/username")]
+    [Authorize(Policy = IdentityPermissions.User.ChangeUserName)]
+    public async Task<IActionResult> ChangeUserName(
+        string userId,
+        [FromBody] ChangeUserNameDto dto,
+        CancellationToken cancellationToken)
+    {
+        return HandleResult(
+            await _authService.ChangeUserNameAsync(userId, dto, cancellationToken));
+    }
 }

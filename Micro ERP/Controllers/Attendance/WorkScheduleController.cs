@@ -1,4 +1,5 @@
-﻿using MicroERP.Application.Features.EmployeeAttendance.WorkSchedules.DTOs;
+﻿using MicroERP.Application.Authorization.Permissions;
+using MicroERP.Application.Features.EmployeeAttendance.WorkSchedules.DTOs;
 using MicroERP.Application.Features.EmployeeAttendance.WorkSchedules.Interfaces;
 using MicroERP.Application.Authorization;
 using Microsoft.AspNetCore.Authorization;

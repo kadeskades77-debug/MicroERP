@@ -85,6 +85,38 @@ public async Task<Result<TicketDto>> CreateAsync(
         }
 
         // =====================================================
+        // Validate Priority
+        // =====================================================
+
+        if (!Enum.IsDefined(dto.Priority))
+        {
+            return Result<TicketDto>.Failure(
+                "Invalid ticket priority.");
+        }
+
+        // =====================================================
+        // Validate Assigned Employee
+        // =====================================================
+
+        if (dto.AssignedToEmployeeId.HasValue)
+        {
+            var assignedEmployeeExists =
+                await _context.Employees
+                    .AsNoTracking()
+                    .AnyAsync(
+                        x =>
+                            x.Id == dto.AssignedToEmployeeId.Value &&
+                            x.IsActive,
+                        ct);
+
+            if (!assignedEmployeeExists)
+            {
+                return Result<TicketDto>.Failure(
+                    "Assigned employee not found or inactive.");
+            }
+        }
+
+        // =====================================================
         // Generate Ticket Number
         // =====================================================
 
@@ -259,7 +291,7 @@ public async Task<Result<TicketDto>> CreateAsync(
     // =========================================================
 
 
-    public async Task<Result<List<TicketDto>>> GetAllAsync(
+    public async Task<Result<PagedResult<TicketDto>>> GetAllAsync(
     TicketFilterDto filter,
     CancellationToken ct = default)
     {
@@ -269,25 +301,25 @@ public async Task<Result<TicketDto>> CreateAsync(
 
         if (filter is null)
         {
-            return Result<List<TicketDto>>.Failure(
+            return Result<PagedResult<TicketDto>>.Failure(
                 "Filter is required.");
         }
 
         if (filter.PageNumber < 1)
         {
-            return Result<List<TicketDto>>.Failure(
+            return Result<PagedResult<TicketDto>>.Failure(
                 "Page number must be greater than zero.");
         }
 
         if (filter.PageSize < 1)
         {
-            return Result<List<TicketDto>>.Failure(
+            return Result<PagedResult<TicketDto>>.Failure(
                 "Page size must be greater than zero.");
         }
 
         if (filter.PageSize > 100)
         {
-            return Result<List<TicketDto>>.Failure(
+            return Result<PagedResult<TicketDto>>.Failure(
                 "Page size cannot exceed 100.");
         }
 
@@ -295,7 +327,7 @@ public async Task<Result<TicketDto>> CreateAsync(
             filter.ToDate.HasValue &&
             filter.FromDate.Value > filter.ToDate.Value)
         {
-            return Result<List<TicketDto>>.Failure(
+            return Result<PagedResult<TicketDto>>.Failure(
                 "From date cannot be greater than To date.");
         }
 
@@ -335,7 +367,7 @@ public async Task<Result<TicketDto>> CreateAsync(
                     typeof(TicketStatus),
                     filter.Status.Value))
             {
-                return Result<List<TicketDto>>.Failure(
+                return Result<PagedResult<TicketDto>>.Failure(
                     "Invalid ticket status.");
             }
 
@@ -356,7 +388,7 @@ public async Task<Result<TicketDto>> CreateAsync(
                     typeof(TicketPriority),
                     filter.Priority.Value))
             {
-                return Result<List<TicketDto>>.Failure(
+                return Result<PagedResult<TicketDto>>.Failure(
                     "Invalid ticket priority.");
             }
 
@@ -375,7 +407,7 @@ public async Task<Result<TicketDto>> CreateAsync(
         {
             if (filter.CategoryId.Value <= 0)
             {
-                return Result<List<TicketDto>>.Failure(
+                return Result<PagedResult<TicketDto>>.Failure(
                     "Invalid category ID.");
             }
 
@@ -394,7 +426,7 @@ public async Task<Result<TicketDto>> CreateAsync(
         {
             if (filter.AssignedToEmployeeId.Value <= 0)
             {
-                return Result<List<TicketDto>>.Failure(
+                return Result<PagedResult<TicketDto>>.Failure(
                     "Invalid assigned employee ID.");
             }
 
@@ -413,7 +445,7 @@ public async Task<Result<TicketDto>> CreateAsync(
         {
             if (filter.AssignedDepartmentId.Value <= 0)
             {
-                return Result<List<TicketDto>>.Failure(
+                return Result<PagedResult<TicketDto>>.Failure(
                     "Invalid assigned department ID.");
             }
 
@@ -449,6 +481,13 @@ public async Task<Result<TicketDto>> CreateAsync(
                         x.CreatedOn <=
                         filter.ToDate.Value);
         }
+
+        // =========================================================
+        // Total Count
+        // =========================================================
+
+        var totalCount =
+            await query.CountAsync(ct);
 
         // =========================================================
         // Pagination
@@ -533,8 +572,15 @@ public async Task<Result<TicketDto>> CreateAsync(
         // Result
         // =========================================================
 
-        return Result<List<TicketDto>>.Succeeded(
-            tickets);
+        var pagedResult =
+            new PagedResult<TicketDto>(
+                tickets,
+                totalCount,
+                filter.PageNumber,
+                filter.PageSize);
+
+        return Result<PagedResult<TicketDto>>.Succeeded(
+            pagedResult);
     }
 
 
@@ -548,16 +594,6 @@ public async Task<Result<TicketDto>> CreateAsync(
     UpdateTicketDto dto,
     CancellationToken ct = default)
     {
-        // =========================================================
-        // Validate ID
-        // =========================================================
-
-        if (id <= 0)
-        {
-            return Result<TicketDto>.Failure(
-                "Invalid ticket ID.");
-        }
-
         // =========================================================
         // Get Ticket
         // =========================================================
@@ -575,13 +611,19 @@ public async Task<Result<TicketDto>> CreateAsync(
         }
 
         // =========================================================
-        // Closed Ticket
+        // Closed or Cancelled Ticket
         // =========================================================
 
         if (ticket.Status == TicketStatus.Closed)
         {
             return Result<TicketDto>.Failure(
                 "Closed tickets cannot be modified.");
+        }
+
+        if (ticket.Status == TicketStatus.Cancelled)
+        {
+            return Result<TicketDto>.Failure(
+                "Cancelled tickets cannot be modified.");
         }
 
         // =========================================================

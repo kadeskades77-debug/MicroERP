@@ -4,7 +4,7 @@ using MicroERP.Application.Features.EmployeeAttendance.Attendance.Interfaces;
 using MicroERP.Application.Features.EmployeeAttendance.AttendanceLogs.Calculators;
 using MicroERP.Application.Features.EmployeeAttendance.AttendanceLogs.Interfaces;
 using Microsoft.EntityFrameworkCore;
-using static HRPermissions;
+using static MicroERP.Application.Authorization.Permissions.HRPermissions;
 
 namespace MicroERP.Application.Features.EmployeeAttendance.Attendance.Services;
 

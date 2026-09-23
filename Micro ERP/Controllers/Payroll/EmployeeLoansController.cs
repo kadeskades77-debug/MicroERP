@@ -1,4 +1,5 @@
-﻿using MicroERP.Application.Common.Models;
+﻿using MicroERP.Application.Authorization.Permissions;
+using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.Payrolls.EmployeeLoans.DTOs;
 using MicroERP.Application.Features.Payrolls.EmployeeLoans.Interfaces;
 using Microsoft.AspNetCore.Authorization;

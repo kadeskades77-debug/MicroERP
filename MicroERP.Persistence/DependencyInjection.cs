@@ -36,7 +36,8 @@ public static class DependencyInjection
             options.UseSqlServer(
                 configuration.GetConnectionString("DefaultConnection")
             ));
-        services.AddScoped<IApplicationDbContext, ApplicationDbContext>();
+        services.AddScoped<IApplicationDbContext>(
+            sp => sp.GetRequiredService<ApplicationDbContext>());
         services.AddScoped<IPermissionGroupService, PermissionGroupService>();
         services.AddScoped<PermissionSeeder>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
