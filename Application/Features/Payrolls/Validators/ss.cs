@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 
 namespace MicroERP.Application.Features.Payrolls.Validators
 {
-    internal class ss
+    internal class Ss
     {
     }
 }

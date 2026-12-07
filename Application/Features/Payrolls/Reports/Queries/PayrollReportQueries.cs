@@ -2,6 +2,7 @@
 using AutoMapper.QueryableExtensions;
 using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Common.Models;
+using MicroERP.Application.Common.Utils;
 using MicroERP.Application.Features.Payrolls.Reports.DTOs;
 using MicroERP.Application.Features.Payrolls.Reports.Interfaces;
 using MicroERP.Domin.Enums;
@@ -82,12 +83,8 @@ public class PayrollReportQueries
         .ThenBy(x => x.EmployeeName)
         .ToListAsync(cancellationToken);
 
-    if (payrolls.Count == 0)
-    {
-        return Result<PayrollSummaryReportDto>.Failure(
-            "No payroll records found.");
-    }
-
+    // An existing period with zero payroll rows is a normal empty-data
+    // state (D2): fall through to the zero-valued result instead of failing.
     var result = new PayrollSummaryReportDto
     {
         Year = period.Year,
@@ -147,12 +144,8 @@ public class PayrollReportQueries
         })
         .ToListAsync(cancellationToken);
 
-    if (result.Count == 0)
-    {
-        return Result<List<PayrollTrendDto>>.Failure(
-            "No payroll records found.");
-    }
-
+    // A valid year with no payroll rows is a normal empty-data state (D2):
+    // return a successful empty trend result instead of failing.
     return Result<List<PayrollTrendDto>>.Succeeded(result);
 }
 
@@ -161,7 +154,8 @@ public class PayrollReportQueries
     public async Task<Result<PayrollDetailsDto>>
      GetPayrollDetailsAsync(
          PayrollDetailsFilterDto filter,
-         CancellationToken cancellationToken = default)
+         CancellationToken cancellationToken = default,
+         bool includeBankDetails = false)
     {
         var payroll =
             await _context.Payrolls
@@ -268,13 +262,24 @@ public class PayrollReportQueries
     ?? []
             };
 
+        if (!includeBankDetails)
+        {
+            result.BankAccountNumber =
+                SensitiveValueMasker.Mask(
+                    result.BankAccountNumber);
+
+            result.IBAN =
+                SensitiveValueMasker.Mask(
+                    result.IBAN);
+        }
+
         return Result<PayrollDetailsDto>
             .Succeeded(result);
     }
 
 
 
-    public async Task<Result<List<EmployeePayrollHistoryDto>>>
+    public async Task<Result<EmployeePayrollHistoryResultDto>>
      GetEmployeePayrollHistoryAsync(
          EmployeePayrollHistoryFilterDto filter,
          CancellationToken cancellationToken = default)
@@ -287,7 +292,7 @@ public class PayrollReportQueries
 
         if (!employeeExists)
         {
-            return Result<List<EmployeePayrollHistoryDto>>
+            return Result<EmployeePayrollHistoryResultDto>
                 .Failure(
                     "Employee not found.");
         }
@@ -320,6 +325,16 @@ public class PayrollReportQueries
                         Department =
                             x.Employee.Department.NameEn,
 
+                        PositionNameAr =
+                            x.Employee.Position != null
+                                ? x.Employee.Position.NameAr
+                                : null,
+
+                        PositionNameEn =
+                            x.Employee.Position != null
+                                ? x.Employee.Position.NameEn
+                                : null,
+
                         HireDate =
                             x.Employee.HireDate,
 
@@ -328,6 +343,9 @@ public class PayrollReportQueries
 
                         Month =
                             x.PayrollPeriod.Month,
+
+                        PeriodName =
+                            $"{x.PayrollPeriod.Month}/{x.PayrollPeriod.Year}",
 
                         GrossSalary =
                             x.GrossSalary,
@@ -353,8 +371,32 @@ public class PayrollReportQueries
                 .ToListAsync(
                     cancellationToken);
 
-        return Result<List<EmployeePayrollHistoryDto>>
-            .Succeeded(payrolls);
+        var totals =
+            new EmployeePayrollHistoryTotalsDto
+            {
+                GrossSalary =
+                    payrolls.Sum(x => x.GrossSalary),
+
+                TotalAllowances =
+                    payrolls.Sum(x => x.TotalAllowances),
+
+                TotalOvertime =
+                    payrolls.Sum(x => x.TotalOvertime),
+
+                TotalDeductions =
+                    payrolls.Sum(x => x.TotalDeductions),
+
+                NetSalary =
+                    payrolls.Sum(x => x.NetSalary)
+            };
+
+        return Result<EmployeePayrollHistoryResultDto>
+            .Succeeded(
+                new EmployeePayrollHistoryResultDto
+                {
+                    Items = payrolls,
+                    Totals = totals
+                });
     }
 
 
@@ -400,8 +442,28 @@ public class PayrollReportQueries
 
         if (payrolls.Count == 0)
         {
-            return Result<PayrollStatisticsDto>
-                .Failure("No payroll records found.");
+            // An existing period with zero payroll rows is a normal
+            // empty-data state (D2). Average/Max/Min would throw on an
+            // empty sequence, so the zero-valued payload is built here.
+            return Result<PayrollStatisticsDto>.Succeeded(
+                new PayrollStatisticsDto
+                {
+                    PayrollPeriodId = period.Id,
+                    Period = $"{period.Month:00}/{period.Year}",
+                    EmployeesCount = 0,
+                    DraftEmployeesCount = 0,
+                    CalculatedEmployeesCount = 0,
+                    ApprovedEmployeesCount = 0,
+                    PaidEmployeesCount = 0,
+                    TotalGrossSalary = 0m,
+                    TotalAllowances = 0m,
+                    TotalOvertime = 0m,
+                    TotalDeductions = 0m,
+                    TotalNetSalary = 0m,
+                    AverageNetSalary = 0m,
+                    HighestNetSalary = 0m,
+                    LowestNetSalary = 0m,
+                });
         }
 
         var overtimeQuery =
@@ -651,14 +713,9 @@ public class PayrollReportQueries
           .ToListAsync(cancellationToken);
 
 
-        if (!result.Any())
-        {
-            return Result<List<AdjustmentReportDto>>
-                .Failure(
-                    "No adjustment records found.");
-        }
-
-
+        // D2 (empty payroll data contract): an existing period with no
+        // matching adjustment rows is a normal empty-data state, not a
+        // failure. A nonexistent period is still a Failure above.
         return Result<List<AdjustmentReportDto>>
             .Succeeded(result);
     }
@@ -686,20 +743,28 @@ public class PayrollReportQueries
 
 
 
-        var recordsQuery =
-            _context.AttendanceRecords
+        // Authoritative row source: persisted attendance-source payroll
+        // items for the selected period. An employee appears in the
+        // report only when matching deduction items exist (Amount > 0).
+        var deductionItemsQuery =
+            _context.PayrollItems
             .AsNoTracking()
             .Where(x =>
-                x.Date >= period.StartDate &&
-                x.Date <= period.EndDate);
+                x.Payroll.PayrollPeriodId ==
+                filter.PayrollPeriodId &&
+                x.Source ==
+                PayrollItemSource.Attendance &&
+                x.Type ==
+                SalaryComponentType.Deduction &&
+                x.Amount > 0);
 
 
 
         if (filter.EmployeeId.HasValue)
         {
-            recordsQuery =
-                recordsQuery.Where(x =>
-                    x.EmployeeId ==
+            deductionItemsQuery =
+                deductionItemsQuery.Where(x =>
+                    x.Payroll.EmployeeId ==
                     filter.EmployeeId.Value);
         }
 
@@ -707,32 +772,66 @@ public class PayrollReportQueries
 
         if (filter.DepartmentId.HasValue)
         {
-            recordsQuery =
-                recordsQuery.Where(x =>
-                    x.Employee.DepartmentId ==
+            deductionItemsQuery =
+                deductionItemsQuery.Where(x =>
+                    x.Payroll.Employee.DepartmentId ==
                     filter.DepartmentId.Value);
         }
 
 
 
-        var attendanceData =
-            await recordsQuery
+        var deductionRows =
+            await deductionItemsQuery
             .GroupBy(x => new
             {
-                x.EmployeeId,
-                x.Employee.User.FullName,
+                x.Payroll.EmployeeId,
+
+                EmployeeName =
+                    x.Payroll.Employee.User.FullName,
+
                 Department =
-                    x.Employee.Department.NameAr
+                    x.Payroll.Employee.Department.NameAr
             })
             .Select(x => new
             {
                 x.Key.EmployeeId,
 
-                EmployeeName =
-                    x.Key.FullName,
+                x.Key.EmployeeName,
 
-                Department =
-                    x.Key.Department,
+                x.Key.Department,
+
+                // Persisted amounts only: no recalculation.
+                DeductionAmount =
+                    x.Sum(i =>
+                        i.Amount)
+            })
+            .ToListAsync(cancellationToken);
+
+
+
+        // Attendance minutes enrichment only: never determines row
+        // inclusion and never changes persisted amounts.
+        var employeeIds =
+            deductionRows
+            .Select(x =>
+                x.EmployeeId)
+            .ToList();
+
+
+
+        var attendanceData =
+            await _context.AttendanceRecords
+            .AsNoTracking()
+            .Where(x =>
+                employeeIds.Contains(x.EmployeeId) &&
+                x.Date >= period.StartDate &&
+                x.Date <= period.EndDate)
+            .GroupBy(x =>
+                x.EmployeeId)
+            .Select(x => new
+            {
+                EmployeeId =
+                    x.Key,
 
 
                 AbsentDays =
@@ -759,71 +858,52 @@ public class PayrollReportQueries
 
 
 
-        var deductionItems =
-            await _context.PayrollItems
-            .AsNoTracking()
-            .Where(x =>
-                x.Payroll.PayrollPeriodId ==
-                filter.PayrollPeriodId &&
-                x.Source ==
-                PayrollItemSource.Attendance)
-            .GroupBy(x =>
-                x.Payroll.EmployeeId)
-            .Select(x => new
-            {
-                EmployeeId =
-                    x.Key,
-
-                Amount =
-                    x.Sum(i =>
-                        i.Amount)
-            })
-            .ToListAsync(cancellationToken);
-
-
-
         var result =
-            attendanceData
-            .Select(x => new AttendanceDeductionReportDto
+            deductionRows
+            .Select(x =>
             {
-                EmployeeId =
-                    x.EmployeeId,
+                var attendance =
+                    attendanceData
+                    .FirstOrDefault(a =>
+                        a.EmployeeId ==
+                        x.EmployeeId);
 
-                EmployeeName =
-                    x.EmployeeName,
+                return new AttendanceDeductionReportDto
+                {
+                    EmployeeId =
+                        x.EmployeeId,
 
-                Department =
-                    x.Department,
+                    EmployeeName =
+                        x.EmployeeName,
 
-
-                AbsentDays =
-                    x.AbsentDays,
-
-
-                LateMinutes =
-                    x.LateMinutes,
-
-
-                EarlyLeaveMinutes =
-                    x.EarlyLeaveMinutes,
+                    Department =
+                        x.Department,
 
 
-                LostTimeMinutes =
-                    x.LostTimeMinutes,
+                    AbsentDays =
+                        attendance?.AbsentDays ?? 0,
 
 
-                DeductionAmount =
-                    deductionItems
-                    .FirstOrDefault(d =>
-                        d.EmployeeId ==
-                        x.EmployeeId)
-                    ?.Amount ?? 0
+                    LateMinutes =
+                        attendance?.LateMinutes ?? 0,
+
+
+                    EarlyLeaveMinutes =
+                        attendance?.EarlyLeaveMinutes ?? 0,
+
+
+                    LostTimeMinutes =
+                        attendance?.LostTimeMinutes ?? 0,
+
+
+                    DeductionAmount =
+                        x.DeductionAmount
+                };
             })
-            .Where(x =>
-                x.DeductionAmount > 0 ||
-                x.AbsentDays > 0 ||
-                x.LateMinutes > 0 ||
-                x.EarlyLeaveMinutes > 0)
+            .OrderBy(x =>
+                x.EmployeeName)
+            .ThenBy(x =>
+                x.EmployeeId)
             .ToList();
 
 
@@ -835,7 +915,8 @@ public class PayrollReportQueries
     public async Task<Result<BankTransferReportDto>>
      GetBankTransferReportAsync(
      BankTransferReportFilterDto filter,
-     CancellationToken cancellationToken = default)
+     CancellationToken cancellationToken = default,
+     bool includeBankDetails = false)
     {
         var period =
             await _context.PayrollPeriods
@@ -920,14 +1001,24 @@ public class PayrollReportQueries
                 cancellationToken);
 
 
-        if (!employees.Any())
+        if (!includeBankDetails)
         {
-            return Result<BankTransferReportDto>
-                .Failure(
-                    "No payroll records found.");
+            foreach (var employee in employees)
+            {
+                employee.AccountNumber =
+                    SensitiveValueMasker.Mask(
+                        employee.AccountNumber);
+
+                employee.IBAN =
+                    SensitiveValueMasker.Mask(
+                        employee.IBAN);
+            }
         }
 
 
+        // D2 (empty payroll data contract): an existing period with no
+        // payroll rows is a normal empty-data state, not a failure. A
+        // nonexistent period is still a Failure above.
         var result =
             new BankTransferReportDto
             {
@@ -959,7 +1050,8 @@ public class PayrollReportQueries
 
     public async Task<Result<EmployeePayslipDto>> GetEmployeePayslipAsync(
         int payrollId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool includeBankDetails = false)
     {
         var payslip =
             await _context.Payrolls
@@ -1064,6 +1156,17 @@ public class PayrollReportQueries
         {
             return Result<EmployeePayslipDto>.Failure(
                 "Payroll was not found.");
+        }
+
+        if (!includeBankDetails)
+        {
+            payslip.BankAccountNumber =
+                SensitiveValueMasker.Mask(
+                    payslip.BankAccountNumber);
+
+            payslip.IBAN =
+                SensitiveValueMasker.Mask(
+                    payslip.IBAN);
         }
 
         return Result<EmployeePayslipDto>.Succeeded(
@@ -1378,7 +1481,9 @@ public class PayrollReportQueries
                 payrollItems
                 .Where(x =>
                     x.Type ==
-                        SalaryComponentType.Allowance)
+                        SalaryComponentType.Allowance &&
+                    x.Source !=
+                        PayrollItemSource.Overtime)
                 .Sum(x =>
                     x.TotalAmount);
 

@@ -23,6 +23,12 @@ namespace MicroERP.Domin.Entities.Payrolls
 
         public decimal Amount { get; set; }
 
+        // G6 D4a: amount actually collected from payroll for this row.
+        // Paid rows: backfilled = Amount; partial/other rows: 0 until the
+        // credit-basis MarkAsPaid writes it. Formula source for
+        // G = R - SUM_A(Amount - CollectedAmount) (AD-03/AD-25).
+        public decimal CollectedAmount { get; set; }
+
 
         public LoanInstallmentStatus Status { get; set; }
 

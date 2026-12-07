@@ -13,6 +13,9 @@ namespace MicroERP.Persistence.Configurations
                 .HasMaxLength(20)
                 .IsRequired();
 
+            builder.Property(x => x.ProfilePhotoUrl)
+                .HasMaxLength(500);
+
             builder.Property(x => x.Salary)
                 .HasColumnType("decimal(18,2)");
 

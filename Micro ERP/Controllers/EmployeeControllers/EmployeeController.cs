@@ -5,6 +5,7 @@ using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.Employees.DTOs;
 using MicroERP.Application.Features.Employees.Interfaces;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 
@@ -16,13 +17,16 @@ namespace Micro_ERP.Controllers.EmployeeControllers;
 public class EmployeeController : BaseApiController
 {
     private readonly IEmployeeService _employeeService;
+    private readonly IEmployeeProfilePhotoService _employeeProfilePhotoService;
     private readonly ICurrentUserService _currentUser;
 
     public EmployeeController(
         IEmployeeService employeeService,
+        IEmployeeProfilePhotoService employeeProfilePhotoService,
         ICurrentUserService currentUser)
     {
         _employeeService = employeeService;
+        _employeeProfilePhotoService = employeeProfilePhotoService;
         _currentUser = currentUser;
     }
 
@@ -323,6 +327,70 @@ public class EmployeeController : BaseApiController
     {
         var result =
             await _employeeService.GetLookupAsync(
+                cancellationToken);
+
+        return HandleResult(result);
+    }
+
+
+    // =========================================================
+    // Get Employee Profile Photo
+    // =========================================================
+
+    [HttpGet("{id:int}/profile-photo")]
+    [Authorize(Policy = HRPermissions.Employee.View)]
+    public async Task<IActionResult> GetProfilePhoto(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        var result =
+            await _employeeProfilePhotoService.GetPhotoAsync(
+                id,
+                cancellationToken);
+
+        if (!result.Success || result.Data is null)
+            return NotFound(result);
+
+        return File(
+            result.Data.Stream,
+            result.Data.ContentType);
+    }
+
+
+    // =========================================================
+    // Set Employee Profile Photo
+    // =========================================================
+
+    [HttpPut("{id:int}/profile-photo")]
+    [Authorize(Policy = HRPermissions.Employee.Update)]
+    public async Task<IActionResult> SetProfilePhoto(
+        int id,
+        IFormFile file,
+        CancellationToken cancellationToken)
+    {
+        var result =
+            await _employeeProfilePhotoService.SetPhotoAsync(
+                id,
+                file,
+                cancellationToken);
+
+        return HandleResult(result);
+    }
+
+
+    // =========================================================
+    // Remove Employee Profile Photo
+    // =========================================================
+
+    [HttpDelete("{id:int}/profile-photo")]
+    [Authorize(Policy = HRPermissions.Employee.Update)]
+    public async Task<IActionResult> RemoveProfilePhoto(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        var result =
+            await _employeeProfilePhotoService.RemovePhotoAsync(
+                id,
                 cancellationToken);
 
         return HandleResult(result);

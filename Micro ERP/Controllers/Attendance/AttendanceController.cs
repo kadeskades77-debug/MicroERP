@@ -46,7 +46,42 @@ public class AttendanceController : ControllerBase
         var result =
             await _service.CreateAsync(dto);
 
+        return result.Success
+            ? Ok(result)
+            : BadRequest(result);
+    }
+
+
+
+    // Minimal create-form dependencies, authorized by Attendance.Create so
+    // the page does not require Employee.View / WorkSchedule.View.
+    [HttpGet("create-options/employees")]
+    [Authorize(Policy = HRPermissions.Attendance.Create)]
+    public async Task<IActionResult> GetCreateEmployeeOptions(
+        CancellationToken cancellationToken)
+    {
+        var result =
+            await _service.GetEmployeeLookupAsync(cancellationToken);
+
         return Ok(result);
+    }
+
+
+
+    [HttpGet("create-options/employees/{employeeId:int}/schedule")]
+    [Authorize(Policy = HRPermissions.Attendance.Create)]
+    public async Task<IActionResult> GetCreateEmployeeSchedule(
+        int employeeId,
+        CancellationToken cancellationToken)
+    {
+        var result =
+            await _service.GetEmployeeScheduleAsync(
+                employeeId,
+                cancellationToken);
+
+        return result.Success
+            ? Ok(result)
+            : NotFound(result);
     }
 
 
@@ -59,7 +94,9 @@ public class AttendanceController : ControllerBase
         var result =
             await _service.UpdateAsync(id, dto);
 
-        return Ok(result);
+        return result.Success
+            ? Ok(result)
+            : BadRequest(result);
     }
 
 
@@ -71,6 +108,8 @@ public class AttendanceController : ControllerBase
         var result =
             await _service.DeleteAsync(id);
 
-        return Ok(result);
+        return result.Success
+            ? Ok(result)
+            : BadRequest(result);
     }
 }

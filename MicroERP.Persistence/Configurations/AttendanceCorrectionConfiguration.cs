@@ -45,5 +45,17 @@ public class AttendanceCorrectionConfiguration
 
         builder.Property(x => x.Status)
             .HasConversion<int>();
+
+
+
+        builder.HasIndex(x => x.AttendanceRecordId);
+
+        builder.HasIndex(x => new
+        {
+            x.AttendanceRecordId,
+            x.Status
+        })
+        .IsUnique()
+        .HasFilter("[Status] = 1 AND [IsDeleted] = 0");
     }
 }

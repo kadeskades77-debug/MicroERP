@@ -63,6 +63,10 @@ public class EmployeeSelfEvaluationService : IEmployeeSelfEvaluationService
                 .AsNoTracking()
                 .Include(x => x.Employee)
                     .ThenInclude(x => x.User)
+
+                .Include(x => x.Employee)
+                    .ThenInclude(x => x.Department)
+
                 .Include(x => x.Evaluator)
                 .Include(x => x.Period)
                 .Include(x => x.Template)
@@ -71,8 +75,7 @@ public class EmployeeSelfEvaluationService : IEmployeeSelfEvaluationService
                 .FirstOrDefaultAsync(
                     x =>
                         x.EmployeeId == employeeId &&
-                        x.PeriodId == periodId &&
-                        x.EvaluatorId == _currentUser.UserId,
+                        x.PeriodId == periodId,
                     ct);
 
         if (evaluation == null)
@@ -418,6 +421,10 @@ public class EmployeeSelfEvaluationService : IEmployeeSelfEvaluationService
                 .AsNoTracking()
                 .Include(x => x.Employee)
                     .ThenInclude(x => x.User)
+
+                .Include(x => x.Employee)
+                    .ThenInclude(x => x.Department)
+
                 .Include(x => x.Evaluator)
                 .Include(x => x.Period)
                 .Include(x => x.Template)
@@ -480,6 +487,7 @@ public class EmployeeSelfEvaluationService : IEmployeeSelfEvaluationService
         var evaluation =
             await _context.EmployeeEvaluations
                 .Include(x => x.Items)
+                .Include(x => x.Period)
                 .Include(x => x.Template)
                     .ThenInclude(x => x.Criteria)
                 .FirstOrDefaultAsync(
@@ -497,8 +505,7 @@ public class EmployeeSelfEvaluationService : IEmployeeSelfEvaluationService
         // Ownership
         // =========================================================
 
-        if (evaluation.EmployeeId != employeeId ||
-            evaluation.EvaluatorId != _currentUser.UserId)
+        if (evaluation.EmployeeId != employeeId)
         {
             return Result<EmployeeEvaluationDto>.Failure(
                 "You are not allowed to modify this self-evaluation.");
@@ -519,6 +526,23 @@ public class EmployeeSelfEvaluationService : IEmployeeSelfEvaluationService
         {
             return Result<EmployeeEvaluationDto>.Failure(
                 "Approved self-evaluation cannot be modified.");
+        }
+
+
+        // =========================================================
+        // Validate Period
+        // =========================================================
+
+        if (evaluation.Period == null)
+        {
+            return Result<EmployeeEvaluationDto>.Failure(
+                "Evaluation period not found.");
+        }
+
+        if (evaluation.Period.Status != EvaluationPeriodStatus.Open)
+        {
+            return Result<EmployeeEvaluationDto>.Failure(
+                "Evaluation period is not open.");
         }
 
 
@@ -684,6 +708,10 @@ public class EmployeeSelfEvaluationService : IEmployeeSelfEvaluationService
                 .AsNoTracking()
                 .Include(x => x.Employee)
                     .ThenInclude(x => x.User)
+
+                .Include(x => x.Employee)
+                    .ThenInclude(x => x.Department)
+
                 .Include(x => x.Evaluator)
                 .Include(x => x.Period)
                 .Include(x => x.Template)
@@ -747,8 +775,7 @@ public class EmployeeSelfEvaluationService : IEmployeeSelfEvaluationService
         // Ownership
         // =========================================================
 
-        if (evaluation.EmployeeId != employeeId ||
-            evaluation.EvaluatorId != _currentUser.UserId)
+        if (evaluation.EmployeeId != employeeId)
         {
             return Result<bool>.Failure(
                 "You are not allowed to submit this self-evaluation.");

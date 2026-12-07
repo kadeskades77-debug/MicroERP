@@ -19,4 +19,16 @@ public static class EmployeePermissions
         public const string MyLeaveBalance =
             "Leave.MyBalance";
     }
+
+    public static class Payslip
+    {
+        public const string My =
+            "Payroll.MyPayslip";
+    }
+
+    public static class BankAccount
+    {
+        public const string My =
+            "BankAccount.My";
+    }
 }

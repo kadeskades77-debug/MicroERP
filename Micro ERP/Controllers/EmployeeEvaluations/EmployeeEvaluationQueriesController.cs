@@ -134,6 +134,71 @@ public class EmployeeEvaluationQueriesController : ControllerBase
 
 
     // =========================================================
+    // Report Rows - Evaluation Reports Page (4 report tabs)
+    // =========================================================
+
+    [HttpGet("reports/all")]
+    [Authorize(Policy = HRPermissions.EmployeeEvaluation.View)]
+    public async Task<ActionResult<Result<PagedResult<AllEmployeeReportRowDto>>>>
+        GetAllEmployeesReport(
+            [FromQuery] EmployeeEvaluationReportFilterDto filter,
+            CancellationToken ct)
+    {
+        var result =
+            await _queries.GetAllEmployeesReportPagedAsync(
+                filter,
+                ct);
+
+        return Ok(result);
+    }
+
+    [HttpGet("reports/history")]
+    [Authorize(Policy = HRPermissions.EmployeeEvaluation.View)]
+    public async Task<ActionResult<Result<PagedResult<HistoryReportRowDto>>>>
+        GetHistoryReport(
+            [FromQuery] EmployeeEvaluationHistoryReportFilterDto filter,
+            CancellationToken ct)
+    {
+        var result =
+            await _queries.GetHistoryReportPagedAsync(
+                filter,
+                ct);
+
+        return Ok(result);
+    }
+
+    [HttpGet("reports/monthly")]
+    [Authorize(Policy = HRPermissions.EmployeeEvaluation.View)]
+    public async Task<ActionResult<Result<EmployeeMonthlyReportDto>>>
+        GetMonthlyReport(
+            [FromQuery] EmployeeEvaluationMonthlyReportFilterDto filter,
+            CancellationToken ct)
+    {
+        var result =
+            await _queries.GetMonthlyReportAsync(
+                filter,
+                ct);
+
+        return Ok(result);
+    }
+
+    [HttpGet("reports/department")]
+    [Authorize(Policy = HRPermissions.EmployeeEvaluation.View)]
+    public async Task<ActionResult<Result<PagedResult<DepartmentReportRowDto>>>>
+        GetDepartmentReport(
+            [FromQuery] EmployeeEvaluationDepartmentReportFilterDto filter,
+            CancellationToken ct)
+    {
+        var result =
+            await _queries.GetDepartmentReportPagedAsync(
+                filter,
+                ct);
+
+        return Ok(result);
+    }
+
+
+    // =========================================================
     // Excel - All Employees
     // =========================================================
 

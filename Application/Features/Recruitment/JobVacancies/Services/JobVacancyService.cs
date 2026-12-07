@@ -8,7 +8,9 @@ using MicroERP.Application.Features.Recruitment.JobVacancies.Interfaces;
 using MicroERP.Domain.Audit;
 using MicroERP.Domin.Entities.Recruitment;
 using MicroERP.Domin.Enums;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MicroERP.Application.Features.Recruitment.JobVacancies.Services;
 
@@ -18,17 +20,47 @@ public class JobVacancyService : IJobVacancyService
     private readonly IJobVacancyQueries _jobVacancyQueries;
     private readonly IAuditService _auditService;
     private readonly INotificationService _notificationService;
+    private readonly ILogger<JobVacancyService> _logger;
 
     public JobVacancyService(
         IApplicationDbContext context,
         IJobVacancyQueries jobVacancyQueries,
         IAuditService auditService,
-        INotificationService notificationService)
+        INotificationService notificationService,
+        ILogger<JobVacancyService> logger)
     {
         _context = context;
         _jobVacancyQueries = jobVacancyQueries;
         _auditService = auditService;
         _notificationService = notificationService;
+        _logger = logger;
+    }
+
+    // TR_TRG_JobVacancies_OpeningsGuard rejects reductions of
+    // NumberOfOpenings below the current hired count with SQL error
+    // 50002 (migration 20261011120000).
+    private const int OpeningsGuardTriggerErrorNumber = 50002;
+
+    private const string OpeningsBelowHiredMessage =
+        "Number of openings cannot be reduced below the " +
+        "current hired count.";
+
+    private static bool IsSqlTriggerRejection(
+        Exception exception,
+        int errorNumber)
+    {
+        for (Exception? current = exception;
+             current is not null;
+             current = current.InnerException)
+        {
+            if (current is SqlException sqlException &&
+                sqlException.Number == errorNumber)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public async Task<Result<JobVacancyDto>> CreateAsync(
@@ -483,6 +515,21 @@ public class JobVacancyService : IJobVacancyService
             return Result.Succeeded(
                 "Job vacancy updated successfully.");
         }
+        catch (Exception ex) when (
+            IsSqlTriggerRejection(
+                ex, OpeningsGuardTriggerErrorNumber))
+        {
+            _logger.LogWarning(
+                ex,
+                "Openings guard trigger rejected reduction " +
+                "(SqlError {ErrorNumber}). " +
+                "JobVacancyId={JobVacancyId}",
+                OpeningsGuardTriggerErrorNumber,
+                id);
+
+            return Result.Failure(
+                OpeningsBelowHiredMessage);
+        }
         catch (Exception)
         {
             return Result.Failure(
@@ -914,6 +961,7 @@ public class JobVacancyService : IJobVacancyService
             Status = vacancy.Status,
             EmploymentType = vacancy.EmploymentType,
             NumberOfOpenings = vacancy.NumberOfOpenings,
+            ExpiresOn = vacancy.ExpiresOn,
             DepartmentName =
                 vacancy.Department?.NameEn,
             PositionName =

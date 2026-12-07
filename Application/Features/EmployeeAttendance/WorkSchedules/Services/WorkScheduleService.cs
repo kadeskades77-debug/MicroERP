@@ -1,4 +1,5 @@
 ﻿using AutoMapper;
+using FluentValidation;
 using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.EmployeeAttendance.WorkSchedules.DTOs;
@@ -14,19 +15,37 @@ public class WorkScheduleService : IWorkScheduleService
 {
     private readonly IApplicationDbContext _context;
     private readonly IMapper _mapper;
+    private readonly IValidator<CreateWorkScheduleDto> _createValidator;
 
 
     public WorkScheduleService(
         IApplicationDbContext context,
-        IMapper mapper)
+        IMapper mapper,
+        IValidator<CreateWorkScheduleDto> createValidator)
     {
         _context = context;
         _mapper = mapper;
+        _createValidator = createValidator;
     }
     public async Task<Result<WorkScheduleDto>> CreateAsync(
         CreateWorkScheduleDto dto,
         CancellationToken cancellationToken = default)
     {
+        var createValidation =
+            await _createValidator.ValidateAsync(
+                dto,
+                cancellationToken);
+
+
+        if (!createValidation.IsValid)
+        {
+            return Result<WorkScheduleDto>.Failure(
+                string.Join(
+                    Environment.NewLine,
+                    createValidation.Errors.Select(x => x.ErrorMessage)));
+        }
+
+
         var exists = await _context.WorkSchedules
             .AnyAsync(
                 x => x.Name == dto.Name,

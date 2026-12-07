@@ -36,11 +36,15 @@ public class AttendanceRecordConfiguration
     .HasDefaultValue(true)
     .IsRequired();
 
+        // Soft-deleted rows keep their (EmployeeId, Date) values, so the
+        // uniqueness check must ignore them to let an active record for the
+        // same employee/day be created without overwriting history.
         builder.HasIndex(x => new
         {
             x.EmployeeId,
             x.Date
         })
-        .IsUnique();
+        .IsUnique()
+        .HasFilter("[IsDeleted] = 0");
     }
 }

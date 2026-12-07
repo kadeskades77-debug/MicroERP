@@ -1,4 +1,5 @@
-﻿using MicroERP.Application.Common.Interfaces;
+﻿using MicroERP.Application.Common.Exceptions;
+using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Features.EmployeeAttendance.AttendanceLogs.Calculators;
 using MicroERP.Application.Features.EmployeeAttendance.AttendanceLogs.Helpers;
 using MicroERP.Application.Features.EmployeeAttendance.AttendanceLogs.Interfaces;
@@ -15,22 +16,37 @@ public class AttendanceLogProcessor : IAttendanceLogProcessor
     private readonly IShiftResolver _shiftResolver;
     private readonly IAttendanceCalculator _calculator;
     private readonly IAttendanceOvertimeService _overtimeService;
+    private readonly IAttendanceOperationCoordinator _operationCoordinator;
     public AttendanceLogProcessor(
         IApplicationDbContext context,
         IShiftResolver shiftResolver,
         IAttendanceCalculator calculator
 ,
-        IAttendanceOvertimeService overtimeService)
+        IAttendanceOvertimeService overtimeService,
+        IAttendanceOperationCoordinator operationCoordinator)
     {
         _context = context;
         _shiftResolver = shiftResolver;
         _calculator = calculator;
         _overtimeService = overtimeService;
+        _operationCoordinator = operationCoordinator;
     }
 
     public async Task ProcessPendingLogsAsync(
      CancellationToken cancellationToken = default)
     {
+        // Single choke point for every caller of this method: processing
+        // must never overlap the runtime seeder or another processing run.
+        // Fail-fast (never waits); the seeder's own nested call passes via
+        // the coordinator's re-entrant flow marker, so no deadlock occurs.
+        using var operation = _operationCoordinator.TryEnterProcessing();
+
+        if (operation is null)
+        {
+            throw new BusinessException(
+                "Another attendance operation is already in progress. Please retry after it completes.");
+        }
+
         // 1) جلب سجلات البصمة غير المعالجة
         var logs = await GetPendingLogsAsync(
             cancellationToken);

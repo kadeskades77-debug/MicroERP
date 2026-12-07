@@ -8,10 +8,14 @@ namespace MicroERP.Application.Features.Ticketing.Services;
 public class TicketHistoryService : ITicketHistoryService
 {
     private readonly IApplicationDbContext _context;
+    private readonly ITicketVisibilityService _visibilityService;
 
-    public TicketHistoryService(IApplicationDbContext context)
+    public TicketHistoryService(
+        IApplicationDbContext context,
+        ITicketVisibilityService visibilityService)
     {
         _context = context;
+        _visibilityService = visibilityService;
     }
 
     public async Task<Result<List<TicketHistoryDto>>> GetByTicketIdAsync(
@@ -42,6 +46,16 @@ public class TicketHistoryService : ITicketHistoryService
                     ct);
 
         if (!ticketExists)
+        {
+            return Result<List<TicketHistoryDto>>.Failure(
+                "Ticket not found or inactive.");
+        }
+
+        // =====================================================
+        // Record-Level Visibility (D-11)
+        // =====================================================
+
+        if (!await _visibilityService.CanViewAsync(ticketId, ct))
         {
             return Result<List<TicketHistoryDto>>.Failure(
                 "Ticket not found or inactive.");

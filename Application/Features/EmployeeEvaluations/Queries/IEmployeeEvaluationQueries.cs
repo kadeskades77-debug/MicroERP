@@ -1,5 +1,6 @@
 ﻿using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.EmployeeEvaluations.DTOs.EmployeeEvaluationDto;
+using MicroERP.Application.Features.EmployeeEvaluations.DTOs.EmployeeEvaluationDto.Overview;
 namespace MicroERP.Application.Features.EmployeeEvaluations.Queries;
 
 public interface IEmployeeEvaluationQueries
@@ -78,4 +79,48 @@ public interface IEmployeeEvaluationQueries
     GetDepartmentForExcelAsync(
         DepartmentEvaluationExcelFilterDto filter,
         CancellationToken ct = default);
+
+
+    // =========================================================
+    // Report Rows (Evaluation Reports page - 4 report tabs)
+    // =========================================================
+
+    Task<Result<PagedResult<AllEmployeeReportRowDto>>>
+    GetAllEmployeesReportPagedAsync(
+        EmployeeEvaluationReportFilterDto filter,
+        CancellationToken ct = default);
+
+    Task<Result<PagedResult<HistoryReportRowDto>>>
+    GetHistoryReportPagedAsync(
+        EmployeeEvaluationHistoryReportFilterDto filter,
+        CancellationToken ct = default);
+
+    Task<Result<EmployeeMonthlyReportDto>>
+    GetMonthlyReportAsync(
+        EmployeeEvaluationMonthlyReportFilterDto filter,
+        CancellationToken ct = default);
+
+    Task<Result<PagedResult<DepartmentReportRowDto>>>
+    GetDepartmentReportPagedAsync(
+        EmployeeEvaluationDepartmentReportFilterDto filter,
+        CancellationToken ct = default);
+
+    // =========================================================
+    // Overview (Employee Evaluation Overview dashboard)
+    // =========================================================
+
+    Task<Result<OverviewCoverageDto>>
+    GetOverviewCoverageAsync(
+        OverviewCoverageFilterDto filter,
+        CancellationToken ct = default);
+
+    Task<Result<OverviewSummaryDto>>
+    GetOverviewSummaryAsync(
+        OverviewSummaryFilterDto filter,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<List<OverviewDistributionBucketDto>>>
+    GetOverviewDistributionAsync(
+        OverviewDistributionFilterDto filter,
+        CancellationToken cancellationToken = default);
 }

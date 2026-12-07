@@ -10,6 +10,18 @@ public class TicketFilterDto
     public int? AssignedDepartmentId { get; set; }
     public DateTime? FromDate { get; set; }
     public DateTime? ToDate { get; set; }
+
+    // =========================================================
+    // D-11 record-level filters
+    // =========================================================
+    // AwaitingTriage: only tickets with no responsible department and
+    // no individual assignee (the triage queue).
+    public bool? AwaitingTriage { get; set; }
+
+    // MyDepartment: server-resolved to the caller's own employee
+    // department; clients cannot target another department with it.
+    public bool? MyDepartment { get; set; }
+
     public int PageNumber { get; set; } = 1;
     public int PageSize { get; set; } = 20;
 }

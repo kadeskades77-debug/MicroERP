@@ -70,6 +70,15 @@ public class ApplicationDbContext
         }
 
         LeavePolicySeeder.Seed(builder);
+
+        // SQL Server forbids OUTPUT-without-INTO on tables with enabled
+        // DML triggers (TR_TRG_JobApplications_HiringCapacity /
+        // TR_TRG_JobVacancies_OpeningsGuard). EF Core 8.0.28 exposes no
+        // options-builder switch, so disable OUTPUT per entity type here.
+        builder.Entity<JobApplication>().Metadata
+            .UseSqlOutputClause(false);
+        builder.Entity<JobVacancy>().Metadata
+            .UseSqlOutputClause(false);
     }
     public override int SaveChanges()
     {
@@ -81,6 +90,11 @@ public class ApplicationDbContext
     {
         ApplyAuditRules();
         return await base.SaveChangesAsync(cancellationToken);
+    }
+
+    public void ClearChangeTracker()
+    {
+        ChangeTracker.Clear();
     }
 
     private void ApplyAuditRules()
@@ -134,9 +148,15 @@ public class ApplicationDbContext
     public DbSet<EmployeeDocument> EmployeeDocuments { get; set; }
     public DbSet<EmployeeLeave> EmployeeLeaves { get; set; }
     public DbSet<EmployeeLeaveBalance> EmployeeLeaveBalances { get; set; }
+    public DbSet<EmployeeLeaveCarryForward> EmployeeLeaveCarryForwards { get; set; }
+    public DbSet<EmployeeLeaveConsumptionAllocation> EmployeeLeaveConsumptionAllocations { get; set; }
     public DbSet<LeavePolicy> LeavePolicies { get; set; }
     public DbSet<EmployeeSpecialLeave> EmployeeSpecialLeaves { get; set; }
     public DbSet<LeaveAttachment> LeaveAttachments { get; set; }
+    public DbSet<EmployeeSpecialLeaveOperationSnapshot> EmployeeSpecialLeaveOperationSnapshots { get; set; }
+    public DbSet<EmployeeSpecialLeaveSnapshotOverlap> EmployeeSpecialLeaveSnapshotOverlaps { get; set; }
+    public DbSet<EmployeeSpecialLeaveSnapshotBalanceImpact> EmployeeSpecialLeaveSnapshotBalanceImpacts { get; set; }
+    public DbSet<EmployeeSpecialLeaveSnapshotCancellation> EmployeeSpecialLeaveSnapshotCancellations { get; set; }
     public DbSet<AttendanceRecord> AttendanceRecords { get; set; }
     public DbSet<WorkSchedule> WorkSchedules { get; set; }
     public DbSet<AttendanceDevice> AttendanceDevices { get; set; }
@@ -161,6 +181,8 @@ public class ApplicationDbContext
 
     public DbSet<EmployeeOvertime> EmployeeOvertimes { get; set; }
 
+    public DbSet<OvertimeApprovalSelection> OvertimeApprovalSelections { get; set; }
+
     public DbSet<PayrollPolicy> PayrollPolicys { get; set; }
     public DbSet<OvertimePolicy> OvertimePolicies { get; set; }
     public DbSet<EmployeeBankAccount> EmployeeBankAccounts { get; set; }
@@ -183,6 +205,8 @@ public class ApplicationDbContext
         Set<EmployeeEvaluationItem>();
 
     public DbSet<EmployeeLoanInstallment> EmployeeLoanInstallments { get; set; } = null!;
+
+    public DbSet<EmployeeLoanEarlyRepayment> EmployeeLoanEarlyRepayments { get; set; } = null!;
 
     public DbSet<Ticket> Tickets { get; set; } = null!;
 
@@ -213,4 +237,6 @@ public class ApplicationDbContext
     public DbSet<JobOffer> JobOffers { get; set; } = null!;
 
     public DbSet<ApplicationHistory> ApplicationHistories { get; set; } = null!;
+
+    public DbSet<ApplicationTrackingChallenge> ApplicationTrackingChallenges { get; set; } = null!;
 }

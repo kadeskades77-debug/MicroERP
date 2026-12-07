@@ -12,7 +12,7 @@ public static class LeavePolicySeeder
 
              new LeavePolicy
              {
-                 Id = -1,
+                 Id = 1,
 
                  LeaveType = LeaveType.Annual,
 
@@ -30,7 +30,7 @@ public static class LeavePolicySeeder
 
              new LeavePolicy
              {
-                 Id = -2,
+                 Id = 2,
              
                  LeaveType = LeaveType.Sick,
              
@@ -48,7 +48,7 @@ public static class LeavePolicySeeder
              
              new LeavePolicy
              {
-                 Id = -3,
+                 Id = 3,
              
                  LeaveType = LeaveType.Emergency,
              
@@ -66,7 +66,7 @@ public static class LeavePolicySeeder
              
              new LeavePolicy
              {
-                 Id = -4,
+                 Id = 4,
              
                  LeaveType = LeaveType.Unpaid,
              
@@ -84,11 +84,13 @@ public static class LeavePolicySeeder
              
              new LeavePolicy
              {
-                 Id = -5,
+                 Id = 5,
              
                  LeaveType = LeaveType.Maternity,
              
-                 MaximumDaysPerYear = 60,
+                 // Special leave types carry no annual cap; the per-request
+                 // cap (MaximumDaysPerRequest) is the governing limit.
+                 MaximumDaysPerYear = 0,
              
                  DaysPerMonth = 0,
              
@@ -102,11 +104,11 @@ public static class LeavePolicySeeder
              
              new LeavePolicy
              {
-                 Id = -6,
+                 Id = 6,
              
                  LeaveType = LeaveType.Paternity,
              
-                 MaximumDaysPerYear = 5,
+                 MaximumDaysPerYear = 0,
              
                  DaysPerMonth = 0,
              
@@ -120,11 +122,11 @@ public static class LeavePolicySeeder
 
              new LeavePolicy
              {
-                 Id = -7,
+                 Id = 7,
 
                  LeaveType = LeaveType.BereavementFirstDegree,
 
-                 MaximumDaysPerYear = 7,
+                 MaximumDaysPerYear = 0,
 
                  DaysPerMonth = 0,
 
@@ -138,11 +140,11 @@ public static class LeavePolicySeeder
 
              new LeavePolicy
              {
-                Id = -8,
+                Id = 8,
             
                 LeaveType = LeaveType.BereavementSecondDegree,
             
-                MaximumDaysPerYear = 3,
+                MaximumDaysPerYear = 0,
             
                 DaysPerMonth = 0,
             
@@ -156,11 +158,11 @@ public static class LeavePolicySeeder
             
             new LeavePolicy
             {
-                Id = -9,
+                Id = 9,
             
                 LeaveType = LeaveType.Marriage,
             
-                MaximumDaysPerYear = 30,
+                MaximumDaysPerYear = 0,
             
                 DaysPerMonth = 0,
             

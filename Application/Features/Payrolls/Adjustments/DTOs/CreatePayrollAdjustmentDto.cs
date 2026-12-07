@@ -16,4 +16,8 @@ public class CreatePayrollAdjustmentDto
     public string? Notes { get; set; }
 
     public decimal Amount { get; set; }
+
+    // P3-B: optional link to an approved EmployeeOvertime being carried
+    // into this (later) payroll period. Single-create endpoint only.
+    public int? SourceOvertimeId { get; set; }
 }

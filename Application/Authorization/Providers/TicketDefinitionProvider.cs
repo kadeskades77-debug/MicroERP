@@ -45,6 +45,11 @@ public class TicketDefinitionProvider
 
         yield return new PermissionDefinition(
             "Ticket",
+            "Ticket.ViewAll",
+            "View All Tickets");
+
+        yield return new PermissionDefinition(
+            "Ticket",
             "Ticket.Create",
             "Create Ticket");
 
@@ -67,6 +72,16 @@ public class TicketDefinitionProvider
             "Ticket",
             "Ticket.ChangePriority",
             "Change Ticket Priority");
+
+        yield return new PermissionDefinition(
+            "Ticket",
+            "Ticket.Assign",
+            "Assign Ticket");
+
+        yield return new PermissionDefinition(
+            "Ticket",
+            "Ticket.Unassign",
+            "Unassign Ticket");
 
         yield return new PermissionDefinition(
             "Ticket",

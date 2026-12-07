@@ -14,6 +14,9 @@ namespace MicroERP.Application.Features.EmployeeEvaluations.DTOs.EmployeeEvaluat
         public int? Month { get; set; }
 
         public int? Quarter { get; set; }
-        public EmployeeEvaluationStatus Status { get; set; }
+
+        public int? HalfYear { get; set; }
+
+        public EmployeeEvaluationStatus? Status { get; set; }
     }
 }

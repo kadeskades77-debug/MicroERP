@@ -1,3 +1,4 @@
+using MicroERP.Application.Common.DTOs;
 using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.Ticketing.DTOs;
 
@@ -10,4 +11,9 @@ public interface ITicketAssignmentService
     Task<Result<List<TicketAssignmentDto>>>
             GetHistoryAsync(int ticketId,CancellationToken ct = default);
 
+    Task<Result<List<LookupDto>>>
+            GetDepartmentEmployeeLookupAsync(int departmentId, CancellationToken ct = default);
+
+    Task<Result<List<LookupDto>>>
+            GetDepartmentLookupAsync(CancellationToken ct = default);
 }

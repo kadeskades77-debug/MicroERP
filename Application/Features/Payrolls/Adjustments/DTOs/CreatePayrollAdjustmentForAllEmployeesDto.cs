@@ -17,5 +17,9 @@ namespace MicroERP.Application.Features.Payrolls.Adjustments.DTOs
         public string? Notes { get; set; }
 
         public decimal Amount { get; set; }
+
+        public PayrollAdjustmentTargetingMode TargetingMode { get; set; }
+
+        public List<int>? EmployeeIds { get; set; }
     }
 }

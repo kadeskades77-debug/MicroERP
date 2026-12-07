@@ -16,11 +16,17 @@ namespace MicroERP.Application.Features.Payrolls.Reports.DTOs
 
         public string? Department { get; set; } = null!;
 
+        public string? PositionNameAr { get; set; }
+
+        public string? PositionNameEn { get; set; }
+
         public DateTime HireDate { get; set; }
 
         public int Year { get; set; }
 
         public int Month { get; set; }
+
+        public string PeriodName { get; set; } = null!;
 
         public decimal GrossSalary { get; set; }
 

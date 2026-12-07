@@ -33,6 +33,8 @@ namespace MicroERP.Application.Common.Mappings
                             : null));
 
             CreateMap<EmployeeLoanInstallment, EmployeeLoanInstallmentDto>();
+
+            CreateMap<EmployeeLoanEarlyRepayment, EarlyRepaymentDto>();
         }
     }
 }

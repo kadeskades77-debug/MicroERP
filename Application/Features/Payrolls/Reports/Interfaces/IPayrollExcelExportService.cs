@@ -1,9 +1,15 @@
-﻿using MicroERP.Application.Features.Payrolls.Reports.DTOs;
+﻿using MicroERP.Application.Features.Payrolls.DTOs;
+using MicroERP.Application.Features.Payrolls.Reports.DTOs;
 
 namespace MicroERP.Application.Features.Payrolls.Reports.Interfaces
 {
     public interface IPayrollExcelExportService
     {
+        Task<byte[]> ExportSalaryRecordsAsync(
+            PayrollFilterDto filter,
+            CancellationToken cancellationToken = default);
+
+
         Task<byte[]> ExportPayrollSummaryAsync(
             PayrollSummaryFilterDto filter,
             CancellationToken cancellationToken = default);
@@ -41,6 +47,22 @@ namespace MicroERP.Application.Features.Payrolls.Reports.Interfaces
 
         Task<byte[]> ExportBankTransferReportAsync(
             BankTransferReportFilterDto filter,
+            CancellationToken cancellationToken = default,
+            bool includeBankDetails = false);
+
+
+        Task<byte[]> ExportPayrollTrendAsync(
+            PayrollTrendFilterDto filter,
+            CancellationToken cancellationToken = default);
+
+
+        Task<byte[]> ExportPayrollReconciliationAsync(
+            PayrollReconciliationFilterDto filter,
+            CancellationToken cancellationToken = default);
+
+
+        Task<byte[]> ExportPayrollComparisonAsync(
+            PayrollComparisonFilterDto filter,
             CancellationToken cancellationToken = default);
     }
 }

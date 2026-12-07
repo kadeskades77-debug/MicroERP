@@ -12,5 +12,7 @@ public class PermissionGroupDto
 
     public bool IsSystem { get; set; }
 
+    public bool IsRequired { get; set; }
+
     public List<string> Permissions { get; set; } = [];
 }

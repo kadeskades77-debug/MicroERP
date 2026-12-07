@@ -15,12 +15,24 @@ public class BulkCreateEmployeeEvaluationDtoValidator
             .GreaterThan(0)
             .WithMessage("Evaluation template is required.");
 
-        RuleFor(x => x.EmployeeIds)
+        RuleFor(x => x.Employees)
             .NotEmpty()
             .WithMessage("At least one employee is required.");
 
-        RuleForEach(x => x.EmployeeIds)
-            .GreaterThan(0)
-            .WithMessage("Invalid employee ID.");
+        RuleForEach(x => x.Employees)
+            .ChildRules(employee =>
+            {
+                employee.RuleFor(x => x.EmployeeId)
+                    .GreaterThan(0)
+                    .WithMessage("Invalid employee ID.");
+
+                employee.RuleFor(x => x.Items)
+                    .NotNull()
+                    .WithMessage("Evaluation items are required.");
+
+                employee.RuleForEach(x => x.Items)
+                    .SetValidator(
+                        new CreateEmployeeEvaluationItemDtoValidator());
+            });
     }
 }

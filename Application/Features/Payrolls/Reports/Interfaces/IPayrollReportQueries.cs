@@ -19,10 +19,11 @@ public interface IPayrollReportQueries
     Task<Result<PayrollDetailsDto>>
         GetPayrollDetailsAsync(
             PayrollDetailsFilterDto filter,
-            CancellationToken cancellationToken = default);
+            CancellationToken cancellationToken = default,
+            bool includeBankDetails = false);
 
 
-    Task<Result<List<EmployeePayrollHistoryDto>>>
+    Task<Result<EmployeePayrollHistoryResultDto>>
         GetEmployeePayrollHistoryAsync(
             EmployeePayrollHistoryFilterDto filter,
             CancellationToken cancellationToken = default);
@@ -33,8 +34,10 @@ public interface IPayrollReportQueries
             PayrollStatisticsFilterDto filter,
             CancellationToken cancellationToken = default);
 
-    Task<Result<EmployeePayslipDto>> GetEmployeePayslipAsync(int payrollId,
-      CancellationToken cancellationToken = default);
+    Task<Result<EmployeePayslipDto>> GetEmployeePayslipAsync(
+        int payrollId,
+        CancellationToken cancellationToken = default,
+        bool includeBankDetails = false);
 
 
     Task<Result<List<SalaryComponentReportDto>>>
@@ -58,7 +61,8 @@ public interface IPayrollReportQueries
     Task<Result<BankTransferReportDto>>
         GetBankTransferReportAsync(
             BankTransferReportFilterDto filter,
-            CancellationToken cancellationToken = default);
+            CancellationToken cancellationToken = default,
+            bool includeBankDetails = false);
 
     Task<Result<PayrollReconciliationResultDto>>
         GetPayrollReconciliationAsync(

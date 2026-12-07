@@ -1,3 +1,4 @@
+using Micro_ERP.Filters;
 using MicroERP.Application.Authorization.Permissions;
 using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Common.Mappings;
@@ -7,6 +8,9 @@ using MicroERP.Application.Features.Authorization.Auth.Interfaces;
 using MicroERP.Application.Features.EmployeeAttendance.Attendance.DTOs.Report;
 using MicroERP.Application.Features.Employees.Interfaces;
 using MicroERP.Application.Features.Leaves.EmployeeLeaveBalances.Interfaces;
+using MicroERP.Application.Features.Payrolls.Interfaces;
+using MicroERP.Application.Features.Payrolls.EmployeeBankAccounts.Interfaces;
+using MicroERP.Application.Features.Payrolls.Reports.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -20,24 +24,36 @@ public class MyEmployeeController : BaseApiController
     private readonly IMyAttendanceQueries _queries;
     private readonly IAttendanceExcelExportService _attendanceExcelExport;
     private readonly IEmployeeQueries _employee;
+    private readonly IEmployeeProfilePhotoService _employeeProfilePhotoService;
     private readonly IAuditService _auditService;
     private readonly IdentityService _authService;
     private readonly IEmployeeLeaveBalanceQueries _leaveBalanceQueries;
+    private readonly IPayrollQueries _payrollQueries;
+    private readonly IMyPayslipPdfService _myPayslipPdf;
+    private readonly IEmployeeBankAccountService _bankAccounts;
 
     public MyEmployeeController(
         IMyAttendanceQueries queries,
         IAttendanceExcelExportService attendanceExcelExport,
         IEmployeeQueries employee,
+        IEmployeeProfilePhotoService employeeProfilePhotoService,
         IAuditService auditService,
         IdentityService authService,
-        IEmployeeLeaveBalanceQueries leaveBalanceQueries)
+        IEmployeeLeaveBalanceQueries leaveBalanceQueries,
+        IPayrollQueries payrollQueries,
+        IMyPayslipPdfService myPayslipPdf,
+        IEmployeeBankAccountService bankAccounts)
     {
         _queries = queries;
         _attendanceExcelExport = attendanceExcelExport;
         _employee = employee;
+        _employeeProfilePhotoService = employeeProfilePhotoService;
         _auditService = auditService;
         _authService = authService;
         _leaveBalanceQueries = leaveBalanceQueries;
+        _payrollQueries = payrollQueries;
+        _myPayslipPdf = myPayslipPdf;
+        _bankAccounts = bankAccounts;
     }
 
 
@@ -57,6 +73,85 @@ public class MyEmployeeController : BaseApiController
             return NotFound("Employee profile not found.");
 
         return Ok(employee.ToDto());
+    }
+
+
+    //================ PROFILE PHOTO =================
+
+    [HttpGet("profile/photo")]
+    [Authorize(Policy = EmployeePermissions.Profile.View)]
+    public async Task<IActionResult> GetMyProfilePhoto(
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+
+        var employee =
+            await _employee.GetByUserIdAsync(userId);
+
+        if (employee is null)
+            return NotFound("Employee profile not found.");
+
+        var result =
+            await _employeeProfilePhotoService.GetPhotoAsync(
+                employee.Id,
+                cancellationToken);
+
+        if (!result.Success || result.Data is null)
+            return NotFound(result);
+
+        return File(
+            result.Data.Stream,
+            result.Data.ContentType);
+    }
+
+    [HttpPut("profile/photo")]
+    [Authorize(Policy = EmployeePermissions.Profile.View)]
+    public async Task<IActionResult> SetMyProfilePhoto(
+        IFormFile file,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+
+        var employee =
+            await _employee.GetByUserIdAsync(userId);
+
+        if (employee is null)
+            return NotFound("Employee profile not found.");
+
+        var result =
+            await _employeeProfilePhotoService.SetPhotoAsync(
+                employee.Id,
+                file,
+                cancellationToken);
+
+        if (!result.Success)
+            return BadRequest(result);
+
+        return Ok(result);
+    }
+
+    [HttpDelete("profile/photo")]
+    [Authorize(Policy = EmployeePermissions.Profile.View)]
+    public async Task<IActionResult> RemoveMyProfilePhoto(
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+
+        var employee =
+            await _employee.GetByUserIdAsync(userId);
+
+        if (employee is null)
+            return NotFound("Employee profile not found.");
+
+        var result =
+            await _employeeProfilePhotoService.RemovePhotoAsync(
+                employee.Id,
+                cancellationToken);
+
+        if (!result.Success)
+            return BadRequest(result);
+
+        return Ok(result);
     }
 
 
@@ -246,6 +341,91 @@ public class MyEmployeeController : BaseApiController
     }
 
 
+    //================ PAYSLIPS =================
+
+    [HttpGet("payslips")]
+    [Authorize(Policy = EmployeePermissions.Payslip.My)]
+    public async Task<IActionResult> GetMyPayslips(
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+
+        var employee =
+            await _employee.GetByUserIdAsync(userId);
+
+        if (employee is null)
+            return NotFound("Employee profile not found.");
+
+        var payslips =
+            await _payrollQueries.GetMyPayslipsAsync(
+                employee.Id,
+                cancellationToken);
+
+        return Ok(payslips);
+    }
+
+    [HttpGet("payslips/{payrollId:int}")]
+    [Authorize(Policy = EmployeePermissions.Payslip.My)]
+    [NoStore]
+    public async Task<IActionResult> GetMyPayslip(
+        int payrollId,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+
+        var employee =
+            await _employee.GetByUserIdAsync(userId);
+
+        if (employee is null)
+            return NotFound("Employee profile not found.");
+
+        var payslip =
+            await _payrollQueries.GetMyPayslipAsync(
+                employee.Id,
+                payrollId,
+                cancellationToken);
+
+        if (payslip is null)
+            return NotFound("Payslip not found.");
+
+        return Ok(payslip);
+    }
+
+    [HttpGet("payslips/{payrollId:int}/pdf")]
+    [Authorize(Policy = EmployeePermissions.Payslip.My)]
+    [NoStore]
+    public async Task<IActionResult> DownloadMyPayslipPdf(
+        int payrollId,
+        CancellationToken cancellationToken)
+    {
+        var userId = GetCurrentUserId();
+
+        var employee =
+            await _employee.GetByUserIdAsync(userId);
+
+        if (employee is null)
+            return NotFound("Employee profile not found.");
+
+        var file =
+            await _myPayslipPdf.GenerateAsync(
+                employee.Id,
+                payrollId,
+                cancellationToken);
+
+        if (file is null)
+            return NotFound("Payslip not found.");
+
+        var fileName =
+            SanitizeFileName(
+                $"Payslip-{employee.User.FullName}-{payrollId}.pdf");
+
+        return File(
+            file,
+            "application/pdf",
+            fileName);
+    }
+
+
     //================ ACTIVITY =================
 
     [HttpGet("activity")]
@@ -260,6 +440,26 @@ public class MyEmployeeController : BaseApiController
         var result =
             await _auditService.GetByUserIdAsync(
                 userId, pageNumber, pageSize, cancellationToken);
+
+        if (!result.Success)
+            return BadRequest(result);
+
+        return Ok(result);
+    }
+
+
+    //================ BANK ACCOUNTS =================
+
+    [HttpGet("bank-accounts")]
+    [Authorize(Policy = EmployeePermissions.BankAccount.My)]
+    [NoStore]
+    public async Task<IActionResult> GetMyBankAccounts(
+        CancellationToken cancellationToken)
+    {
+        var result =
+            await _bankAccounts.GetMyBankAccountsAsync(
+                GetCurrentUserId(),
+                cancellationToken);
 
         if (!result.Success)
             return BadRequest(result);

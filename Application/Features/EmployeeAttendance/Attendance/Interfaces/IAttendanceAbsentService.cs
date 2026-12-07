@@ -7,5 +7,10 @@ namespace MicroERP.Application.Features.EmployeeAttendance.Attendance.Interfaces
         Task CreateAbsentRecordsAsync(
         DateOnly date,
         CancellationToken cancellationToken = default);
+
+        Task CreateAbsentRecordsForScopeAsync(
+        DateOnly date,
+        IReadOnlyCollection<int> employeeIds,
+        CancellationToken cancellationToken = default);
     }
 }

@@ -38,6 +38,11 @@ public class EmployeeLeaveConfiguration : IEntityTypeConfiguration<EmployeeLeave
 
         builder.HasIndex(x => x.Status);
 
+        // Q7 (Agent 2, ruling 12): Status is an optimistic-concurrency
+        // token on EmployeeLeave — must land before the Phase 3 migration.
+        builder.Property(x => x.Status)
+            .IsConcurrencyToken();
+
         builder.HasIndex(x => new
         {
             x.EmployeeId,

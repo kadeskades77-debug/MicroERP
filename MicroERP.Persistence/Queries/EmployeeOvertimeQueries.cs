@@ -10,6 +10,9 @@ namespace MicroERP.Persistence.Queries;
 public class EmployeeOvertimeQueries
     : IEmployeeOvertimeQueries
 {
+    private const int DefaultPageSize = 100;
+    private const int MaxPageSize = 200;
+
     private readonly IApplicationDbContext _context;
 
 
@@ -17,6 +20,39 @@ public class EmployeeOvertimeQueries
         IApplicationDbContext context)
     {
         _context = context;
+    }
+
+
+    private static (int PageNumber, int PageSize) NormalizePagination(
+        int pageNumber,
+        int pageSize)
+    {
+        var normalizedPageNumber =
+            pageNumber < 1
+                ? 1
+                : pageNumber;
+
+        var normalizedPageSize =
+            pageSize < 1
+                ? DefaultPageSize
+                : Math.Min(pageSize, MaxPageSize);
+
+        return (
+            normalizedPageNumber,
+            normalizedPageSize);
+    }
+
+
+    private static int CalculateSkip(
+        int pageNumber,
+        int pageSize)
+    {
+        var skip =
+            (long)(pageNumber - 1) * pageSize;
+
+        return skip > int.MaxValue
+            ? int.MaxValue
+            : (int)skip;
     }
 
 
@@ -90,71 +126,172 @@ public class EmployeeOvertimeQueries
 
 
     public async Task<Result<List<EmployeeOvertimeDto>>> GetAllAsync(
-    CancellationToken cancellationToken = default)
+    CancellationToken cancellationToken = default,
+    int pageNumber = 1,
+    int pageSize = DefaultPageSize)
     {
+        var (normalizedPageNumber, normalizedPageSize) =
+            NormalizePagination(
+                pageNumber,
+                pageSize);
+
+        var query = Query();
+
+        var totalCount =
+            await query.CountAsync(cancellationToken);
+
         var result =
-            await Query()
+            await query
             .OrderByDescending(x => x.StartDateTime)
+            .ThenByDescending(x => x.Id)
+            .Skip(CalculateSkip(
+                normalizedPageNumber,
+                normalizedPageSize))
+            .Take(normalizedPageSize)
             .ToListAsync(cancellationToken);
 
 
-        return Result<List<EmployeeOvertimeDto>>
-            .Succeeded(result);
+        return Paged(
+            result,
+            totalCount,
+            normalizedPageNumber,
+            normalizedPageSize);
     }
 
 
 
     public async Task<Result<List<EmployeeOvertimeDto>>> GetEmployeeHistoryAsync(int employeeId,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int pageNumber = 1,
+        int pageSize = DefaultPageSize)
     {
-        var result =
-            await Query()
+        var (normalizedPageNumber, normalizedPageSize) =
+            NormalizePagination(
+                pageNumber,
+                pageSize);
+
+        var query =
+            Query()
             .Where(x =>
-                x.EmployeeId == employeeId)
+                x.EmployeeId == employeeId);
+
+        var totalCount =
+            await query.CountAsync(cancellationToken);
+
+        var result =
+            await query
             .OrderByDescending(x => x.StartDateTime)
+            .ThenByDescending(x => x.Id)
+            .Skip(CalculateSkip(
+                normalizedPageNumber,
+                normalizedPageSize))
+            .Take(normalizedPageSize)
             .ToListAsync(cancellationToken);
 
 
 
-        return Result<List<EmployeeOvertimeDto>>
-            .Succeeded(result);
+        return Paged(
+            result,
+            totalCount,
+            normalizedPageNumber,
+            normalizedPageSize);
     }
 
 
 
     public async Task<Result<List<EmployeeOvertimeDto>>> GetPendingAsync(
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int pageNumber = 1,
+        int pageSize = DefaultPageSize)
     {
-        var result =
-            await Query()
+        var (normalizedPageNumber, normalizedPageSize) =
+            NormalizePagination(
+                pageNumber,
+                pageSize);
+
+        var query =
+            Query()
             .Where(x =>
-                x.Status == OvertimeStatus.Pending)
+                x.Status == OvertimeStatus.Pending);
+
+        var totalCount =
+            await query.CountAsync(cancellationToken);
+
+        var result =
+            await query
             .OrderBy(x => x.StartDateTime)
+            .ThenBy(x => x.Id)
+            .Skip(CalculateSkip(
+                normalizedPageNumber,
+                normalizedPageSize))
+            .Take(normalizedPageSize)
             .ToListAsync(cancellationToken);
 
 
 
-        return Result<List<EmployeeOvertimeDto>>
-            .Succeeded(result);
+        return Paged(
+            result,
+            totalCount,
+            normalizedPageNumber,
+            normalizedPageSize);
     }
 
 
 
     public async Task<Result<List<EmployeeOvertimeDto>>> GetUnpaidAsync(
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        int pageNumber = 1,
+        int pageSize = DefaultPageSize)
     {
-        var result =
-            await Query()
+        var (normalizedPageNumber, normalizedPageSize) =
+            NormalizePagination(
+                pageNumber,
+                pageSize);
+
+        var query =
+            Query()
             .Where(x =>
                 x.Status == OvertimeStatus.Approved &&
-                !x.IsPaid)
+                !x.IsPaid);
+
+        var totalCount =
+            await query.CountAsync(cancellationToken);
+
+        var result =
+            await query
             .OrderBy(x => x.StartDateTime)
+            .ThenBy(x => x.Id)
+            .Skip(CalculateSkip(
+                normalizedPageNumber,
+                normalizedPageSize))
+            .Take(normalizedPageSize)
             .ToListAsync(cancellationToken);
 
 
 
-        return Result<List<EmployeeOvertimeDto>>
-            .Succeeded(result);
+        return Paged(
+            result,
+            totalCount,
+            normalizedPageNumber,
+            normalizedPageSize);
+    }
+
+
+    private static Result<List<EmployeeOvertimeDto>> Paged(
+        List<EmployeeOvertimeDto> items,
+        int totalCount,
+        int pageNumber,
+        int pageSize)
+    {
+        var result =
+            Result<List<EmployeeOvertimeDto>>
+                .Succeeded(items);
+
+        result.TotalCount = totalCount;
+        result.PageNumber = pageNumber;
+        result.PageSize = pageSize;
+
+        return result;
     }
 
 

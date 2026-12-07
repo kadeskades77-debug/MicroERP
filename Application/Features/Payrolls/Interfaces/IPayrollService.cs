@@ -30,6 +30,13 @@ namespace MicroERP.Application.Features.Payrolls.Interfaces
         string userId,
         CancellationToken cancellationToken);
 
+        Task<Result> RejectAsync(int payrollId,
+            CancellationToken cancellationToken);
+
+        Task<Result> RejectPeriodAsync(
+        int payrollPeriodId,
+        CancellationToken cancellationToken);
+
         Task<Result> MarkAsPaidAsync(int payrollId,string userId,
             CancellationToken cancellationToken);
 
@@ -40,5 +47,12 @@ namespace MicroERP.Application.Features.Payrolls.Interfaces
 
         Task<Result<bool>> ClosePeriodAsync(int periodId,
     CancellationToken cancellationToken);
+
+        Task<Result<bool>> ReopenPeriodAsync(int periodId,
+    CancellationToken cancellationToken);
+
+        Task<Result<int>> RecoverDraftsAsync(
+        int payrollPeriodId,
+        CancellationToken cancellationToken);
     }
 }

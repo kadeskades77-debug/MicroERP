@@ -100,6 +100,91 @@ namespace MicroERP.Infrastructure.Authorization
         }
 
 
+        // ================= EFFECTIVE PERMISSION GROUPS =================
+
+        public async Task<Result<List<EffectivePermissionGroupDto>>> GetEffectivePermissionGroupsAsync(
+            string userId,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(userId) ||
+                !await _userManager.Users.AnyAsync(
+                    x => x.Id == userId,
+                    cancellationToken))
+            {
+                return Result<List<EffectivePermissionGroupDto>>
+                    .Failure("User not found.");
+            }
+
+            var directGroups = await _context
+                .UserPermissionAssignments
+                .Where(x => x.UserId == userId)
+                .Select(x => new
+                {
+                    x.PermissionGroupId,
+                    x.PermissionGroup.Key,
+                    x.PermissionGroup.Name
+                })
+                .ToListAsync(cancellationToken);
+
+            var roleDerivedGroups = await (
+                from userRole in _context.UserRoles
+                    .Where(x => x.UserId == userId)
+                join roleGroup in _context.RolePermissionGroups
+                    on userRole.RoleId equals roleGroup.RoleId
+                select new
+                {
+                    roleGroup.PermissionGroupId,
+                    roleGroup.PermissionGroup.Key,
+                    roleGroup.PermissionGroup.Name
+                })
+                .Distinct()
+                .ToListAsync(cancellationToken);
+
+            var merged =
+                new Dictionary<int, (string Key, string Name, bool Direct, bool RoleDerived)>();
+
+            foreach (var group in directGroups)
+            {
+                merged[group.PermissionGroupId] =
+                    (group.Key, group.Name, true, false);
+            }
+
+            foreach (var group in roleDerivedGroups)
+            {
+                if (merged.TryGetValue(
+                        group.PermissionGroupId,
+                        out var existing))
+                {
+                    merged[group.PermissionGroupId] =
+                        (existing.Key, existing.Name, true, true);
+                }
+                else
+                {
+                    merged[group.PermissionGroupId] =
+                        (group.Key, group.Name, false, true);
+                }
+            }
+
+            var effectiveGroups = merged
+                .Select(x => new EffectivePermissionGroupDto
+                {
+                    PermissionGroupId = x.Key,
+                    Key = x.Value.Key,
+                    Name = x.Value.Name,
+                    Source = x.Value.Direct && x.Value.RoleDerived
+                        ? EffectivePermissionGroupSource.Both
+                        : x.Value.Direct
+                            ? EffectivePermissionGroupSource.Direct
+                            : EffectivePermissionGroupSource.RoleDerived,
+                })
+                .OrderBy(x => x.Key, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            return Result<List<EffectivePermissionGroupDto>>
+                .Succeeded(effectiveGroups);
+        }
+
+
         // ================= CACHE INVALIDATION =================
         public Task ClearUserPermissionsCacheAsync(string userId)
         {

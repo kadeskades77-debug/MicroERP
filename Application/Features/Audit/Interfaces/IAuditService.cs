@@ -3,6 +3,13 @@ using MicroERP.Application.Features.Audit.DTOs;
 
 namespace MicroERP.Application.Features.Audit.Interfaces;
 
+public sealed record AuditLogEntry(
+    string Action,
+    string EntityName,
+    string? EntityId = null,
+    object? OldValues = null,
+    object? NewValues = null);
+
 public interface IAuditService
 {
     Task<Result<PagedResult<AuditLogDto>>> GetAllAsync(
@@ -28,4 +35,20 @@ public interface IAuditService
     object? oldValues = null,
     object? newValues = null,
     CancellationToken cancellationToken = default);
+
+    async Task LogBatchAsync(
+        IReadOnlyCollection<AuditLogEntry> entries,
+        CancellationToken cancellationToken = default)
+    {
+        foreach (var entry in entries)
+        {
+            await LogAsync(
+                entry.Action,
+                entry.EntityName,
+                entry.EntityId,
+                entry.OldValues,
+                entry.NewValues,
+                cancellationToken);
+        }
+    }
 }

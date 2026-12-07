@@ -20,6 +20,8 @@ public static class PermissionGroupMappings
 
             IsSystem = group.IsSystem,
 
+            IsRequired = group.IsRequired,
+
             Permissions = group.PermissionGroupPermissions
                 .Select(x => x.Permission.Key)
                 .ToList()

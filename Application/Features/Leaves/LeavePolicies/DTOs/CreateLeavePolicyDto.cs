@@ -19,5 +19,5 @@ public class CreateLeavePolicyDto
     public int MaxNegativeDays { get; set; }
 
 
-    public bool RequiresBalance { get; set; }
+    public int MaximumDaysPerRequest { get; set; }
 }

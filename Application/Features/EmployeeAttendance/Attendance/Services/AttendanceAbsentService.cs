@@ -23,28 +23,87 @@ public class AttendanceAbsentService: IAttendanceAbsentService
         DateOnly date,
         CancellationToken cancellationToken = default)
     {
-        var employees =
-            await _context.Employees
+        var employeeIds =
+            await GetEligibleEmployeeIdsAsync(
+                date,
+                null,
+                cancellationToken);
+
+        if (!employeeIds.Any())
+            return;
+
+        await CreateAbsentRecordsCoreAsync(
+            employeeIds,
+            date,
+            cancellationToken);
+    }
+
+
+
+    public async Task CreateAbsentRecordsForScopeAsync(
+        DateOnly date,
+        IReadOnlyCollection<int> employeeIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (employeeIds is null || employeeIds.Count == 0)
+            return;
+
+        var eligibleEmployeeIds =
+            await GetEligibleEmployeeIdsAsync(
+                date,
+                employeeIds,
+                cancellationToken);
+
+        if (!eligibleEmployeeIds.Any())
+            return;
+
+        await CreateAbsentRecordsCoreAsync(
+            eligibleEmployeeIds,
+            date,
+            cancellationToken);
+    }
+
+
+
+    private async Task<List<int>> GetEligibleEmployeeIdsAsync(
+        DateOnly date,
+        IReadOnlyCollection<int>? scope,
+        CancellationToken cancellationToken)
+    {
+        var employeesQuery =
+            _context.Employees
             .Where(x =>
                 x.IsActive &&
-                x.WorkScheduleId != null)
+                x.WorkScheduleId != null &&
+                DateOnly.FromDateTime(x.HireDate) <= date);
+
+        if (scope is not null)
+        {
+            employeesQuery =
+                employeesQuery
+                .Where(x => scope.Contains(x.Id));
+        }
+
+        var employees =
+            await employeesQuery
             .Select(x => new
             {
                 x.Id
             })
             .ToListAsync(cancellationToken);
 
-
-
-        if (!employees.Any())
-            return;
-
-
-
-        var employeeIds =
-            employees
+        return employees
             .Select(x => x.Id)
             .ToList();
+    }
+
+
+
+    private async Task CreateAbsentRecordsCoreAsync(
+        List<int> employeeIds,
+        DateOnly date,
+        CancellationToken cancellationToken)
+    {
 
 
 
@@ -95,7 +154,9 @@ public class AttendanceAbsentService: IAttendanceAbsentService
             DayOfWeek.Friday)
         {
             await CreateSpecialRecordsAsync(
-                employeeIds,
+                employeeIds
+                    .Except(existingRecords)
+                    .ToList(),
                 date,
                 AttendanceStatus.Weekend,
                 cancellationToken);

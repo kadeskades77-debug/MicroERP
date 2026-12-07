@@ -20,12 +20,14 @@ namespace MicroERP.Application.Features.Payrolls.Reports.Queries
 
         public async Task<byte[]> GenerateAsync(
             int payrollId,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default,
+            bool includeBankDetails = false)
         {
             var result =
                 await _queries.GetEmployeePayslipAsync(
                     payrollId,
-                    cancellationToken);
+                    cancellationToken,
+                    includeBankDetails);
 
             if (!result.Success || result.Data == null)
             {
@@ -72,7 +74,7 @@ namespace MicroERP.Application.Features.Payrolls.Reports.Queries
             return document.GeneratePdf();
         }
 
-        private static void ComposeHeader(
+        internal static void ComposeHeader(
             QuestContainer container,
             EmployeePayslipDto payslip)
         {
@@ -98,7 +100,7 @@ namespace MicroERP.Application.Features.Payrolls.Reports.Queries
             });
         }
 
-        private static void ComposeContent(
+        internal static void ComposeContent(
             QuestContainer container,
             EmployeePayslipDto payslip)
         {

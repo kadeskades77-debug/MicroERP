@@ -16,6 +16,8 @@ public static class LeavePolicyMappings
 
             LeaveType = policy.LeaveType.ToString(),
 
+            LeaveTypeName = policy.LeaveType.ToString(),
+
             DaysPerMonth = policy.DaysPerMonth,
 
             MaximumDaysPerYear = policy.MaximumDaysPerYear,
@@ -24,7 +26,11 @@ public static class LeavePolicyMappings
 
             MaxNegativeDays = policy.MaxNegativeDays,
 
-            RequiresBalance = policy.RequiresBalance
+            MaximumDaysPerRequest = policy.MaximumDaysPerRequest,
+
+            RequiresBalance = policy.RequiresBalance,
+
+            IsActive = policy.IsActive
         };
     }
 }

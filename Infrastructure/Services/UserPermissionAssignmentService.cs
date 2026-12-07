@@ -1,10 +1,13 @@
-﻿using MicroERP.Application.Authorization.Interfaces;
+﻿using MicroERP.Application.Authorization.Concurrency;
+using MicroERP.Application.Authorization.Interfaces;
+using MicroERP.Application.Authorization.Permissions;
 using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.Audit.Interfaces;
 using MicroERP.Application.Features.Authorization.UserPermissions.DTOs;
 using MicroERP.Application.Features.Authorization.UserPermissions.Interfaces;
 using MicroERP.Domain.Audit;
+using MicroERP.Domain.Identity;
 using MicroERP.Domin.Enums;
 using MicroERP.Domin.Identity;
 using Microsoft.AspNetCore.Identity;
@@ -21,19 +24,22 @@ public class UserPermissionAssignmentService
     private readonly IAuthorizationManager _authorizationManager;
     private readonly IAuditService _auditService;
     private readonly ICurrentUserService _currentUserService;
+    private readonly ISuperAdminResolver _superAdminResolver;
 
     public UserPermissionAssignmentService(
         IApplicationDbContext context,
         UserManager<ApplicationUser> userManager,
         IAuthorizationManager authorizationManager,
         IAuditService auditService,
-        ICurrentUserService currentUserService)
+        ICurrentUserService currentUserService,
+        ISuperAdminResolver superAdminResolver)
     {
         _context = context;
         _userManager = userManager;
         _authorizationManager = authorizationManager;
         _auditService = auditService;
         _currentUserService = currentUserService;
+        _superAdminResolver = superAdminResolver;
     }
 
 
@@ -142,6 +148,24 @@ public class UserPermissionAssignmentService
         }
 
         // =========================================================
+        // Rule C: reject groups already inherited through any of the
+        // target user's assigned Roles. Role-Group links are never
+        // removed to make a direct assignment succeed.
+        // =========================================================
+
+        var inheritedGroupIds =
+            await GetInheritedPermissionGroupIdsAsync(
+                dto.UserId,
+                cancellationToken);
+
+        var inheritedConflict = RejectInheritedGroups(
+            groups,
+            inheritedGroupIds);
+
+        if (!inheritedConflict.Success)
+            return inheritedConflict;
+
+        // =========================================================
         // Add Assignments
         // =========================================================
 
@@ -171,16 +195,17 @@ public class UserPermissionAssignmentService
             cancellationToken);
 
         // =========================================================
-        // Clear Authorization Cache
+        // Cache invalidation runs after a successful commit
+        // (afterCommit below), never inside the transaction.
         // =========================================================
-
-        await _authorizationManager
-            .ClearUserPermissionsCacheAsync(dto.UserId);
 
         return Result.Succeeded(
             "Permission groups added successfully.");
 
-    }, cancellationToken);
+    }, cancellationToken,
+    afterCommit: () =>
+        _authorizationManager
+            .ClearUserPermissionsCacheAsync(dto.UserId));
 }   
     public async Task<Result> ReplacePermissionGroupsAsync(
     UpdateUserPermissionGroupsDto dto,
@@ -214,25 +239,6 @@ public class UserPermissionAssignmentService
             // Employee Permission Group is mandatory
             // =========================================================
 
-            var requiredGroups = await _context.PermissionGroups
-          .Where(x => x.IsRequired)
-          .Select(x => x.Key)
-          .ToListAsync(cancellationToken);
-
-            if (requiredGroups.Any(required =>
-                !keys.Any(key =>
-                    key.Equals(
-                        required,
-                        StringComparison.OrdinalIgnoreCase))))
-            {
-                return Result.Failure(
-                    "One or more required permission groups are missing.");
-            }
-
-            // =========================================================
-            // Validate Permission Groups
-            // =========================================================
-
             var groups = await _context.PermissionGroups
                 .Where(x => keys.Contains(x.Key))
                 .ToListAsync(cancellationToken);
@@ -242,6 +248,52 @@ public class UserPermissionAssignmentService
                 return Result.Failure(
                     "One or more permission groups are invalid.");
             }
+
+            // =========================================================
+            // Rule C: groups inherited through the target user's
+            // assigned Roles. A required group satisfied by inheritance
+            // does not need a direct row; requesting it directly is a
+            // conflict.
+            // =========================================================
+
+            var inheritedGroupIds =
+                await GetInheritedPermissionGroupIdsAsync(
+                    dto.UserId,
+                    cancellationToken);
+
+            var requiredGroups = await _context.PermissionGroups
+                .Where(x => x.IsRequired)
+                .Select(x => new { x.Id, x.Key })
+                .ToListAsync(cancellationToken);
+
+            var requestedGroupIds = groups
+                .Select(x => x.Id)
+                .ToHashSet();
+
+            var missingRequiredGroups = requiredGroups
+                .Where(required =>
+                    !requestedGroupIds.Contains(required.Id) &&
+                    !inheritedGroupIds.Contains(required.Id))
+                .Select(required => required.Key)
+                .ToList();
+
+            if (missingRequiredGroups.Count > 0)
+            {
+                return Result.Failure(
+                    "One or more required permission groups are missing.");
+            }
+
+            var inheritedConflict = RejectInheritedGroups(
+                groups,
+                inheritedGroupIds);
+
+            if (!inheritedConflict.Success)
+                return inheritedConflict;
+
+            // =========================================================
+            // Validate Permission Groups
+            // =========================================================
+
             var validationResult =
        await ValidatePermissionGroupsAsync(
            dto.PermissionGroupKeys,
@@ -253,20 +305,36 @@ public class UserPermissionAssignmentService
 
             // =========================================================
             // Get old permission groups before deleting them
+            // (portal-managed SuperAdmin groups are preserved)
             // =========================================================
 
-            var oldGroups = await _context.UserPermissionAssignments
+            var oldAssignments = await _context.UserPermissionAssignments
                 .Where(x => x.UserId == dto.UserId)
-                .Select(x => x.PermissionGroup.Key)
+                .Select(x => new
+                {
+                    Assignment = x,
+                    Key = x.PermissionGroup.Key
+                })
                 .ToListAsync(cancellationToken);
 
+            var oldGroups = oldAssignments
+                .Select(x => x.Key)
+                .ToList();
+
             // =========================================================
-            // Remove old assignments
+            // Remove old assignments (except portal-managed groups)
             // =========================================================
 
-            await _context.UserPermissionAssignments
-                .Where(x => x.UserId == dto.UserId)
-                .ExecuteDeleteAsync(cancellationToken);
+            var removableAssignments = oldAssignments
+                .Where(x => !SuperAdminKeys.IsProtectedGroupKey(x.Key))
+                .Select(x => x.Assignment)
+                .ToList();
+
+            if (removableAssignments.Count > 0)
+            {
+                _context.UserPermissionAssignments
+                    .RemoveRange(removableAssignments);
+            }
 
             // =========================================================
             // Add new assignments
@@ -307,16 +375,16 @@ public class UserPermissionAssignmentService
                 cancellationToken);
 
             // =========================================================
-            // Clear authorization cache
+            // Cache invalidation runs after a successful commit
+            // (afterCommit below), never inside the transaction.
             // =========================================================
-
-            await _authorizationManager
-                .ClearUserPermissionsCacheAsync(
-                    dto.UserId);
 
             return Result.Succeeded(
                 "User permission groups updated successfully.");
-        }, cancellationToken);
+        }, cancellationToken,
+        afterCommit: () =>
+            _authorizationManager
+                .ClearUserPermissionsCacheAsync(dto.UserId));
     }
     public async Task<Result> RemovePermissionGroupFromUserAsync(
      RemoveUserPermissionGroupDto dto,
@@ -372,13 +440,13 @@ public class UserPermissionAssignmentService
                 null,
                 cancellationToken);
 
-            await _authorizationManager
-                .ClearUserPermissionsCacheAsync(dto.UserId);
-
             return Result.Succeeded(
                 "Permission group removed successfully.");
 
-        }, cancellationToken);
+        }, cancellationToken,
+        afterCommit: () =>
+            _authorizationManager
+                .ClearUserPermissionsCacheAsync(dto.UserId));
     }
 
     public async Task<Result> RemoveAllOptionalPermissionGroupsAsync(
@@ -398,6 +466,30 @@ public class UserPermissionAssignmentService
                     "User not found.");
             }
 
+            // =========================================================
+            // Operation permission: EVERY actor (SuperAdmin included)
+            // must hold RolePermission.UserPermissionGroup.Delete.
+            // Runs before any ownership bypass and before any
+            // deletion. Mirrors the single-removal path and the
+            // endpoint [Authorize] policy.
+            // =========================================================
+
+            var actorId = _currentUserService.UserId;
+
+            if (string.IsNullOrWhiteSpace(actorId))
+                return Result.Failure(
+                    "Unable to resolve the current user.");
+
+            var actorPermissions =
+                await _authorizationManager.GetPermissionsByUserAsync(
+                    actorId);
+
+            if (!actorPermissions.Contains(
+                    RolePermissionPermissions.UserPermissionGroup.Delete,
+                    StringComparer.OrdinalIgnoreCase))
+                return Result.Failure(
+                    "You do not have permission to remove permission groups.");
+
             var assignments = await _context.UserPermissionAssignments
                 .Include(x => x.PermissionGroup)
                 .Where(x => x.UserId == userId)
@@ -410,13 +502,56 @@ public class UserPermissionAssignmentService
             }
 
             var removableAssignments = assignments
-                .Where(x => !x.PermissionGroup.IsRequired)
+                .Where(x =>
+                    !x.PermissionGroup.IsRequired &&
+                    !SuperAdminKeys.IsProtectedGroupKey(
+                        x.PermissionGroup.Key))
                 .ToList();
 
             if (removableAssignments.Count == 0)
             {
                 return Result.Succeeded(
                     "No optional permission groups to remove.");
+            }
+
+            // =========================================================
+            // Ownership rule for bulk removal (mirrors
+            // RemovePermissionGroupFromUserAsync ->
+            // ValidatePermissionGroupsAsync): direct
+            // UserPermissionAssignment membership OR role-derived
+            // membership (UserRoles -> RolePermissionGroups). Generic
+            // effective permissions never count as ownership. A
+            // SuperAdmin bypasses ONLY this ownership requirement (the
+            // Delete permission check above still applies). When even
+            // one targeted group is not owned through either source,
+            // the whole operation is rejected BEFORE any deletion (no
+            // partial removal). Required and protected groups are
+            // already excluded from removableAssignments above.
+            // =========================================================
+
+            if (!await IsCurrentUserSuperAdminAsync())
+            {
+                var ownedGroupKeys =
+                    await GetCurrentUserOwnedGroupKeysAsync(
+                        cancellationToken);
+
+                var notOwnedGroupKeys = removableAssignments
+                    .Select(x => x.PermissionGroup.Key)
+                    .Where(key =>
+                        !ownedGroupKeys.Any(owned =>
+                            string.Equals(
+                                owned,
+                                key,
+                                StringComparison.OrdinalIgnoreCase)))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                if (notOwnedGroupKeys.Count > 0)
+                {
+                    return Result.Failure(
+                        "You are not allowed to remove these permission groups: " +
+                        string.Join(", ", notOwnedGroupKeys) + ".");
+                }
             }
 
             var oldValues = new
@@ -438,52 +573,149 @@ public class UserPermissionAssignmentService
                 null,
                 cancellationToken);
 
-            await _authorizationManager
-                .ClearUserPermissionsCacheAsync(userId);
-
             return Result.Succeeded(
                 "All optional permission groups were removed successfully.");
 
-        }, cancellationToken);
+        }, cancellationToken,
+        afterCommit: () =>
+            _authorizationManager
+                .ClearUserPermissionsCacheAsync(userId));
     }
 
     //================== HELPERS =========================
 
+    // Runs the mutation inside one transaction that also holds the
+    // shared authorization lock (AuthorizationMutationLock), so direct
+    // group assignment, role assignment, and role-group linking are
+    // mutually exclusive across service boundaries and instances.
+    // Cache invalidation runs only after a successful commit and never
+    // fails the committed operation. Transient lock timeouts/deadlocks
+    // are retried with a bounded budget; the change tracker is cleared
+    // between attempts so a rolled-back attempt leaves no pending state.
     private async Task<Result> ExecuteInTransaction(
     Func<Task<Result>> action,
-    CancellationToken cancellationToken = default)
+    CancellationToken cancellationToken = default,
+    Func<Task>? afterCommit = null)
     {
         var strategy = _context.Database
             .CreateExecutionStrategy();
 
-        return await strategy.ExecuteAsync(async () =>
+        for (var attempt = 1; ; attempt++)
         {
-            await using var transaction =
-                await _context.Database
-                    .BeginTransactionAsync(cancellationToken);
-
             try
             {
-                var result = await action();
-
-                if (!result.Success)
+                return await strategy.ExecuteAsync(async () =>
                 {
-                    await transaction.RollbackAsync(cancellationToken);
+                    await using var transaction =
+                        await _context.Database
+                            .BeginTransactionAsync(cancellationToken);
+
+                    Result result;
+
+                    try
+                    {
+                        await AuthorizationMutationLock
+                            .AcquireAsync(_context, cancellationToken);
+
+                        result = await action();
+
+                        if (!result.Success)
+                        {
+                            await transaction.RollbackAsync(cancellationToken);
+                            return result;
+                        }
+
+                        await _context.SaveChangesAsync(cancellationToken);
+
+                        await transaction.CommitAsync(cancellationToken);
+                    }
+                    catch
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                        throw;
+                    }
+
+                    if (afterCommit is not null)
+                    {
+                        try
+                        {
+                            await afterCommit();
+                        }
+                        catch
+                        {
+                            // A committed authorization change must never
+                            // be reported as failed because an in-memory
+                            // cache clear threw; the cache TTL bounds any
+                            // staleness.
+                        }
+                    }
+
                     return result;
-                }
-
-                await _context.SaveChangesAsync(cancellationToken);
-
-                await transaction.CommitAsync(cancellationToken);
-
-                return result;
+                });
             }
-            catch
+            catch (AuthorizationMutationLockException)
+                when (attempt < AuthorizationMutationLock.MaxAttempts)
             {
-                await transaction.RollbackAsync(cancellationToken);
-                throw;
+                _context.ClearChangeTracker();
+                await Task.Delay(
+                    AuthorizationMutationLock
+                        .GetRetryDelayMilliseconds(attempt),
+                    cancellationToken);
             }
-        });
+            catch (AuthorizationMutationLockException)
+            {
+                return Result.Failure(
+                    "The authorization operation could not be completed due to concurrent activity. Please retry.");
+            }
+            catch (Exception ex)
+                when (attempt < AuthorizationMutationLock.MaxAttempts &&
+                      AuthorizationMutationLock
+                          .IsTransientAuthorizationError(ex))
+            {
+                _context.ClearChangeTracker();
+                await Task.Delay(
+                    AuthorizationMutationLock
+                        .GetRetryDelayMilliseconds(attempt),
+                    cancellationToken);
+            }
+        }
+    }
+
+    // Rule C: the target user's assigned Roles -> linked Permission
+    // Groups. Direct assignment of an inherited group is rejected;
+    // Role-Group links are never modified here.
+    private async Task<HashSet<int>> GetInheritedPermissionGroupIdsAsync(
+        string userId,
+        CancellationToken cancellationToken)
+    {
+        var inheritedIds = await (
+            from userRole in _context.UserRoles
+                .Where(x => x.UserId == userId)
+            join roleGroup in _context.RolePermissionGroups
+                on userRole.RoleId equals roleGroup.RoleId
+            select roleGroup.PermissionGroupId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
+        return inheritedIds.ToHashSet();
+    }
+
+    private static Result RejectInheritedGroups(
+        IEnumerable<PermissionGroup> requestedGroups,
+        IReadOnlySet<int> inheritedGroupIds)
+    {
+        var conflicts = requestedGroups
+            .Where(x => inheritedGroupIds.Contains(x.Id))
+            .Select(x => x.Key)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        if (conflicts.Count == 0)
+            return Result.Succeeded();
+
+        return Result.Failure(
+            $"Permission group(s) already inherited through the user's assigned roles: " +
+            $"{string.Join(", ", conflicts)}. Direct assignment is not allowed.");
     }
 
     private async Task<List<string>> GetCurrentUserPermissionGroupKeysAsync(
@@ -500,6 +732,45 @@ public class UserPermissionAssignmentService
             .ToListAsync(cancellationToken);
     }
 
+    // Removal ownership = direct UserPermissionAssignment membership OR
+    // role-derived membership (UserRoles -> RolePermissionGroups ->
+    // PermissionGroups). Generic effective permissions and unrelated
+    // permission grants never count as ownership. Used only by the two
+    // removal paths; Add/Replace keep the direct-membership rule.
+    private async Task<List<string>> GetCurrentUserOwnedGroupKeysAsync(
+        CancellationToken cancellationToken)
+    {
+        var userId = _currentUserService.UserId;
+
+        if (string.IsNullOrWhiteSpace(userId))
+            return [];
+
+        var directKeys =
+            await GetCurrentUserPermissionGroupKeysAsync(
+                cancellationToken);
+
+        var inheritedIds =
+            await GetInheritedPermissionGroupIdsAsync(
+                userId,
+                cancellationToken);
+
+        if (inheritedIds.Count == 0)
+            return directKeys;
+
+        var inheritedIdList = inheritedIds.ToList();
+
+        var inheritedKeys =
+            await _context.PermissionGroups
+                .Where(x => inheritedIdList.Contains(x.Id))
+                .Select(x => x.Key)
+                .ToListAsync(cancellationToken);
+
+        return directKeys
+            .Concat(inheritedKeys)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
     private async Task<bool> IsCurrentUserSuperAdminAsync()
     {
         var userId = _currentUserService.UserId;
@@ -507,14 +778,7 @@ public class UserPermissionAssignmentService
         if (string.IsNullOrWhiteSpace(userId))
             return false;
 
-        var user = await _userManager.FindByIdAsync(userId);
-
-        if (user is null)
-            return false;
-
-        return await _userManager.IsInRoleAsync(
-            user,
-            "SuperAdmin");
+        return await _superAdminResolver.IsSuperAdminAsync(userId);
     }
 
     private async Task<Result> ValidatePermissionGroupsAsync(
@@ -547,13 +811,73 @@ public class UserPermissionAssignmentService
                 });
         }
 
+        // =========================================================
+        // Protected SuperAdmin groups are portal-managed only
+        // (rejected before any bypass, including SuperAdmin).
+        // =========================================================
+
+        var protectedKeys = requestedKeys
+            .Where(SuperAdminKeys.IsProtectedGroupKey)
+            .ToList();
+
+        if (protectedKeys.Count > 0)
+        {
+            return Result.Failure(
+                "Permission group(s) managed by the SuperAdmin portal cannot be changed here: " +
+                string.Join(", ", protectedKeys) + ".");
+        }
+
+        // =========================================================
+        // E2 assignment authorization: the actor must hold the
+        // operation permission for Add (AssignUsers) and Remove
+        // (Delete). This runs after the protected group guard and
+        // before the SuperAdmin ownership bypass, so the bypass never
+        // covers this requirement (a SuperAdmin still needs the
+        // permission) and protected SuperAdmin groups are rejected
+        // first. Replace keeps its existing behavior.
+        // =========================================================
+
+        if (operation is PermissionGroupOperation.Add
+            or PermissionGroupOperation.Remove)
+        {
+            var actorId = _currentUserService.UserId;
+
+            if (string.IsNullOrWhiteSpace(actorId))
+                return Result.Failure(
+                    "Unable to resolve the current user.");
+
+            var actorPermissions =
+                await _authorizationManager.GetPermissionsByUserAsync(
+                    actorId);
+
+            var requiredPermission =
+                operation == PermissionGroupOperation.Add
+                    ? RolePermissionPermissions.UserPermissionGroup.AssignUsers
+                    : RolePermissionPermissions.UserPermissionGroup.Delete;
+
+            if (!actorPermissions.Contains(
+                    requiredPermission,
+                    StringComparer.OrdinalIgnoreCase))
+            {
+                return Result.Failure(
+                    operation == PermissionGroupOperation.Add
+                        ? "You do not have permission to assign permission groups."
+                        : "You do not have permission to remove permission groups.");
+            }
+        }
+
         // SuperAdmin يستطيع إدارة جميع Permission Groups
         if (await IsCurrentUserSuperAdminAsync())
             return Result.Succeeded();
 
+        // Removal ownership = direct membership OR role-derived
+        // membership; Add/Replace keep the direct-membership rule.
         var currentUserGroups =
-            await GetCurrentUserPermissionGroupKeysAsync(
-                cancellationToken);
+            operation == PermissionGroupOperation.Remove
+                ? await GetCurrentUserOwnedGroupKeysAsync(
+                    cancellationToken)
+                : await GetCurrentUserPermissionGroupKeysAsync(
+                    cancellationToken);
 
         var unauthorizedGroups = requestedKeys
             .Where(requested =>

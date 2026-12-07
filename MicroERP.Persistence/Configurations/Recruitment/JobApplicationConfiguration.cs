@@ -24,6 +24,9 @@ public class JobApplicationConfiguration : IEntityTypeConfiguration<JobApplicati
         builder.Property(x => x.CoverLetter)
             .HasMaxLength(5000);
 
+        builder.Property(x => x.Reference)
+            .HasMaxLength(32);
+
         builder.Property(x => x.ScreeningResult)
             .HasConversion<int>()
             .IsRequired()
@@ -71,5 +74,9 @@ public class JobApplicationConfiguration : IEntityTypeConfiguration<JobApplicati
         builder.HasIndex(x => x.CandidateId)
             .IsUnique()
             .HasFilter("[Status] = 5");
+
+        builder.HasIndex(x => x.Reference)
+            .IsUnique()
+            .HasFilter("[Reference] IS NOT NULL");
     }
 }

@@ -1,6 +1,7 @@
 ﻿using System.Text.Json;
 using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Common.Models;
+using MicroERP.Application.Common.Utils;
 using MicroERP.Application.Features.Audit.DTOs;
 using MicroERP.Application.Features.Audit.Interfaces;
 using MicroERP.Domain.Audit;
@@ -139,6 +140,16 @@ public class AuditService : IAuditService
                 .Failure("Audit log not found.");
 
 
+        // Historical audit rows may contain bank identifiers written
+        // before redaction was introduced. Redact at read time; the
+        // database rows themselves are intentionally left untouched.
+        audit.OldValues =
+            SensitiveAuditRedactor.RedactJson(audit.OldValues);
+
+        audit.NewValues =
+            SensitiveAuditRedactor.RedactJson(audit.NewValues);
+
+
         return Result<AuditLogDetailsDto>
             .Succeeded(audit);
     }
@@ -196,6 +207,10 @@ public class AuditService : IAuditService
                     _context.EmployeeLoans.Any(n =>
                         n.Id.ToString() == x.EntityId &&
                         n.EmployeeId == employeeId)) ||
+                (x.EntityName == "EmployeeBankAccount" &&
+                    _context.EmployeeBankAccounts.Any(b =>
+                        b.Id.ToString() == x.EntityId &&
+                        b.EmployeeId == employeeId)) ||
                 (x.EntityName == "ApplicationUser" &&
                     x.UserId == employee.UserId &&
                     (x.Action == "ResetPassword" ||
@@ -299,14 +314,10 @@ public async Task LogAsync(
                 entityId,
 
             OldValues =
-                oldValues is null
-                    ? null
-                    : JsonSerializer.Serialize(oldValues),
+                SensitiveAuditRedactor.SerializeRedacted(oldValues),
 
             NewValues =
-                newValues is null
-                    ? null
-                    : JsonSerializer.Serialize(newValues),
+                SensitiveAuditRedactor.SerializeRedacted(newValues),
 
             IpAddress =
                 httpContext?
@@ -334,6 +345,88 @@ public async Task LogAsync(
         // =========================================================
         // Save Audit
         // =========================================================
+
+        await _context.SaveChangesAsync(
+            cancellationToken);
+    }
+
+
+    // =========================================================
+    // LOG BATCH
+    // =========================================================
+
+    public async Task LogBatchAsync(
+        IReadOnlyCollection<AuditLogEntry> entries,
+        CancellationToken cancellationToken = default)
+    {
+        if (entries is null || entries.Count == 0)
+        {
+            return;
+        }
+
+        var httpContext =
+            _httpContextAccessor.HttpContext;
+
+        var userId =
+            _currentUser.UserId;
+
+        var userName =
+            _currentUser.UserName;
+
+        var ipAddress =
+            httpContext?
+                .Connection
+                .RemoteIpAddress?
+                .ToString();
+
+        var userAgent =
+            httpContext?
+                .Request
+                .Headers["User-Agent"]
+                .ToString();
+
+        var audits =
+            new List<AuditLog>(entries.Count);
+
+        foreach (var entry in entries)
+        {
+            audits.Add(
+                new AuditLog
+                {
+                    UserId =
+                        userId,
+
+                    UserName =
+                        userName,
+
+                    Action =
+                        entry.Action,
+
+                    EntityName =
+                        entry.EntityName,
+
+                    EntityId =
+                        entry.EntityId,
+
+                    OldValues =
+                        SensitiveAuditRedactor.SerializeRedacted(
+                            entry.OldValues),
+
+                    NewValues =
+                        SensitiveAuditRedactor.SerializeRedacted(
+                            entry.NewValues),
+
+                    IpAddress =
+                        ipAddress,
+
+                    UserAgent =
+                        userAgent
+                });
+        }
+
+        await _context.AuditLogs.AddRangeAsync(
+            audits,
+            cancellationToken);
 
         await _context.SaveChangesAsync(
             cancellationToken);

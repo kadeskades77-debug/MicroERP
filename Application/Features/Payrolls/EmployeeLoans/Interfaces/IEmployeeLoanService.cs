@@ -39,4 +39,23 @@ public interface IEmployeeLoanService
         int id,
         CancellationToken cancellationToken = default);
 
+    // =========================================================
+    // G6 Early Repayment (Rule E, AD-10/AD-15/AD-20)
+    // =========================================================
+
+    Task<Result<EarlyRepaymentDto>> CreateEarlyRepaymentAsync(
+        int loanId,
+        CreateEarlyRepaymentDto dto,
+        string userId,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<EarlyRepaymentDto>> ApproveEarlyRepaymentAsync(
+        int requestId,
+        string userId,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<List<EarlyRepaymentDto>>> GetEarlyRepaymentsAsync(
+        int loanId,
+        CancellationToken cancellationToken = default);
+
 }

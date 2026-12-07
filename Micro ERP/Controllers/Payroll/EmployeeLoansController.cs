@@ -206,6 +206,95 @@ public class EmployeeLoansController : ControllerBase
 
 
     // =========================================================
+    // Submit Early Repayment (Rule E, AD-15)
+    // =========================================================
+
+    [HttpPost("{id:int}/early-repayments")]
+    [Authorize(Policy = HRPermissions.PayrollLoan.Create)]
+    public async Task<IActionResult> CreateEarlyRepayment(
+        int id,
+        [FromBody] CreateEarlyRepaymentDto dto,
+        CancellationToken cancellationToken)
+    {
+        var userId =
+            User.FindFirstValue(
+                ClaimTypes.NameIdentifier);
+
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return Unauthorized(
+                Result.Failure(
+                    "User ID was not found."));
+        }
+
+        var result =
+            await _service.CreateEarlyRepaymentAsync(
+                id,
+                dto,
+                userId,
+                cancellationToken);
+
+        return result.Success
+            ? Ok(result)
+            : BadRequest(result);
+    }
+
+
+    // =========================================================
+    // Approve Early Repayment (Rule E, AD-10/AD-21)
+    // =========================================================
+
+    [HttpPost("early-repayments/{requestId:int}/approve")]
+    [Authorize(Policy = HRPermissions.PayrollLoan.Approve)]
+    public async Task<IActionResult> ApproveEarlyRepayment(
+        int requestId,
+        CancellationToken cancellationToken)
+    {
+        var userId =
+            User.FindFirstValue(
+                ClaimTypes.NameIdentifier);
+
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return Unauthorized(
+                Result.Failure(
+                    "User ID was not found."));
+        }
+
+        var result =
+            await _service.ApproveEarlyRepaymentAsync(
+                requestId,
+                userId,
+                cancellationToken);
+
+        return result.Success
+            ? Ok(result)
+            : BadRequest(result);
+    }
+
+
+    // =========================================================
+    // Get Early Repayments by Loan Id (AD-20)
+    // =========================================================
+
+    [HttpGet("{id:int}/early-repayments")]
+    [Authorize(Policy = HRPermissions.PayrollLoan.View)]
+    public async Task<IActionResult> GetEarlyRepayments(
+        int id,
+        CancellationToken cancellationToken)
+    {
+        var result =
+            await _service.GetEarlyRepaymentsAsync(
+                id,
+                cancellationToken);
+
+        return result.Success
+            ? Ok(result)
+            : BadRequest(result);
+    }
+
+
+    // =========================================================
     // Get Installments by Loan Id
     // =========================================================
 

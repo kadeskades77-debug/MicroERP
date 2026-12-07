@@ -1,4 +1,5 @@
 ﻿
+using System.ComponentModel.DataAnnotations.Schema;
 using MicroERP.Domin.Common;
 using MicroERP.Domin.Entities.Employees;
 using MicroERP.Domin.Enums;
@@ -22,9 +23,19 @@ namespace MicroERP.Domin.Entities.Payrolls
 
         public int NumberOfInstallments { get; set; }
 
-        public int PaidInstallments { get; set; }
+        // C-07 / RT-2 Option B: derived from installments whose
+        // status is Paid - never maintained as a stored counter.
+        // The legacy PaidInstallments column is dropped.
+        [NotMapped]
+        public int PaidInstallments =>
+            Installments?.Count(x =>
+                x.Status == LoanInstallmentStatus.Paid) ?? 0;
 
         public decimal PaidAmount { get; set; }
+
+        // G6 D4a (C-01): principal reduced through FULL early repayment.
+        // Kept separate from PaidAmount (payroll collections only).
+        public decimal EarlyPaidAmount { get; set; }
 
         public decimal RemainingAmount { get; set; }
 

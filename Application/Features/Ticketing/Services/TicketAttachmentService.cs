@@ -1,3 +1,4 @@
+using FluentValidation;
 using MicroERP.Application.Common.Files;
 using MicroERP.Application.Common.Files.Interfaces;
 using MicroERP.Application.Common.Interfaces;
@@ -20,18 +21,24 @@ public class TicketAttachmentService : ITicketAttachmentService
     private readonly IFileValidationService _fileValidationService;
     private readonly IApplicationDbContext _context;
     private readonly IAuditService _auditService;
+    private readonly ITicketVisibilityService _visibilityService;
     private readonly FileValidationOptions _fileValidationOptions;
+    private readonly IValidator<AddTicketAttachmentDto> _addAttachmentValidator;
 
     public TicketAttachmentService(IFileStorageService fileStorage,
         IFileValidationService fileValidationService,
         IApplicationDbContext context, IAuditService auditService,
-        IOptions<FileValidationSettings> fileValidationOptions)
+        ITicketVisibilityService visibilityService,
+        IOptions<FileValidationSettings> fileValidationOptions,
+        IValidator<AddTicketAttachmentDto> addAttachmentValidator)
     {
         _fileStorage = fileStorage;
         _fileValidationService = fileValidationService;
         _context = context;
         _auditService = auditService;
+        _visibilityService = visibilityService;
         _fileValidationOptions = fileValidationOptions.Value.TicketAttachments;
+        _addAttachmentValidator = addAttachmentValidator;
     }
 
 
@@ -55,6 +62,17 @@ public async Task<Result<TicketAttachmentDto>> UploadAsync(
         {
             return Result<TicketAttachmentDto>.Failure(
                 "Request is required.");
+        }
+
+        var uploadValidation =
+            await _addAttachmentValidator.ValidateAsync(dto, ct);
+
+        if (!uploadValidation.IsValid)
+        {
+            return Result<TicketAttachmentDto>.Failure(
+                string.Join(
+                    Environment.NewLine,
+                    uploadValidation.Errors.Select(x => x.ErrorMessage)));
         }
 
         if (dto.TicketId <= 0)
@@ -83,6 +101,16 @@ public async Task<Result<TicketAttachmentDto>> UploadAsync(
                     ct);
 
         if (ticket is null)
+        {
+            return Result<TicketAttachmentDto>.Failure(
+                "Ticket not found or inactive.");
+        }
+
+        // =====================================================
+        // Record-Level Visibility (D-11)
+        // =====================================================
+
+        if (!await _visibilityService.CanViewAsync(ticket, ct))
         {
             return Result<TicketAttachmentDto>.Failure(
                 "Ticket not found or inactive.");
@@ -223,7 +251,7 @@ public async Task<Result<TicketAttachmentDto>> UploadAsync(
         // Audit
         // =====================================================
 
-        await _auditService.LogAsync(
+        await TryLogAuditAsync(
             AuditActions.Create,
             nameof(TicketAttachment),
             attachment.Id.ToString(),
@@ -235,7 +263,8 @@ public async Task<Result<TicketAttachmentDto>> UploadAsync(
                 attachment.FilePath,
                 attachment.ContentType,
                 attachment.FileSize
-            });
+            },
+            ct);
 
         // =====================================================
         // Result
@@ -279,6 +308,16 @@ public async Task<Result<TicketAttachmentDto>> UploadAsync(
                     ct);
 
         if (!ticketExists)
+        {
+            return Result<List<TicketAttachmentDto>>.Failure(
+                "Ticket not found.");
+        }
+
+        // =====================================================
+        // Record-Level Visibility (D-11)
+        // =====================================================
+
+        if (!await _visibilityService.CanViewAsync(ticketId, ct))
         {
             return Result<List<TicketAttachmentDto>>.Failure(
                 "Ticket not found.");
@@ -359,8 +398,12 @@ public async Task<Result<TicketAttachmentDto>> UploadAsync(
         }
 
         // =====================================================
-        // Ticket Status
+        // Record-Level Visibility (D-11 / L2)
         // =====================================================
+        // A nonexistent attachment and an attachment whose parent
+        // ticket is invisible or deleted must be indistinguishable:
+        // both return the same not-found response. No file or
+        // database mutation happens before this gate.
 
         var ticketStatus =
             await _context.Tickets
@@ -369,10 +412,11 @@ public async Task<Result<TicketAttachmentDto>> UploadAsync(
                 .Select(x => (TicketStatus?)x.Status)
                 .FirstOrDefaultAsync(ct);
 
-        if (ticketStatus is null)
+        if (ticketStatus is null ||
+            !await _visibilityService.CanViewAsync(attachment.TicketId, ct))
         {
             return Result.Failure(
-                "Ticket not found.");
+                "Attachment not found.");
         }
 
         if (ticketStatus.Value == TicketStatus.Closed)
@@ -424,7 +468,7 @@ public async Task<Result<TicketAttachmentDto>> UploadAsync(
         // Audit
         // =====================================================
 
-        await _auditService.LogAsync(
+        await TryLogAuditAsync(
             AuditActions.Delete,
             nameof(TicketAttachment),
             attachment.Id.ToString(),
@@ -438,7 +482,8 @@ public async Task<Result<TicketAttachmentDto>> UploadAsync(
                 attachment.FileSize,
                 attachment.IsActive,
                 attachment.IsDeleted
-            });
+            },
+            ct);
 
         // =====================================================
         // Result
@@ -484,6 +529,16 @@ public async Task<Result<TicketAttachmentDto>> UploadAsync(
                 "Attachment not found.");
         }
 
+        // =====================================================
+        // Record-Level Visibility (D-11)
+        // =====================================================
+
+        if (!await _visibilityService.CanViewAsync(attachment.TicketId, ct))
+        {
+            return Result<FileStreamResult>.Failure(
+                "Attachment not found.");
+        }
+
         var fileResult =
             await _fileStorage.GetFileAsync(
                 attachment.FilePath,
@@ -503,6 +558,37 @@ public async Task<Result<TicketAttachmentDto>> UploadAsync(
 
         return Result<FileStreamResult>.Succeeded(
             downloadResult);
+    }
+
+    // =========================================================
+    // Audit (best effort)
+    // =========================================================
+
+    // The business operation is already committed before audit is written,
+    // so an audit write failure must not turn a successful operation into
+    // an error response (same best-effort pattern as notification helpers).
+    private async Task TryLogAuditAsync(
+        string action,
+        string entityName,
+        string? entityId = null,
+        object? oldValues = null,
+        object? newValues = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            await _auditService.LogAsync(
+                action,
+                entityName,
+                entityId,
+                oldValues,
+                newValues,
+                ct);
+        }
+        catch
+        {
+            // Audit failure must not affect the ticket operation.
+        }
     }
 
 }

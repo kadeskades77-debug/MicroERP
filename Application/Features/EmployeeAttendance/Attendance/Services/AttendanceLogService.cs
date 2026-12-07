@@ -11,17 +11,30 @@ namespace MicroERP.Application.Features.EmployeeAttendance.Attendance.Services;
 public class AttendanceLogService : IAttendanceLogService
 {
     private readonly IApplicationDbContext _context;
+    private readonly IAttendanceOperationCoordinator _operationCoordinator;
 
     public AttendanceLogService(
-        IApplicationDbContext context)
+        IApplicationDbContext context,
+        IAttendanceOperationCoordinator operationCoordinator)
     {
         _context = context;
+        _operationCoordinator = operationCoordinator;
     }
 
     public async Task<Result<AttendanceLogDto>> ReceiveAsync(
         CreateAttendanceLogDto dto,
         CancellationToken cancellationToken = default)
     {
+        // Ingestion is gated ONLY while the runtime seeder is writing logs
+        // (routine processing does not block ingestion). The seeder owns the
+        // window, so device pushes arriving mid-run are rejected instead of
+        // racing the seeder's read/insert pattern.
+        if (_operationCoordinator.IsSeederRunning)
+        {
+            return Result<AttendanceLogDto>.Failure(
+                "The attendance seeder is currently running. Please retry shortly.");
+        }
+
         try
         {
             var device = await _context.AttendanceDevices

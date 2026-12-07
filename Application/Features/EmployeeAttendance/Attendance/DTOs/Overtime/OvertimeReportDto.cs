@@ -12,6 +12,11 @@ namespace MicroERP.Application.Features.EmployeeAttendance.Attendance.DTOs.Overt
 
         public string? Department { get; set; } = null!;
 
+        // Paired name convention (same as LookupDto / DepartmentDto): the API
+        // returns both languages and the client selects, so no server-side
+        // culture/header mechanism is introduced for one field.
+        public string? DepartmentAr { get; set; }
+
         public DateTime StartDateTime { get; set; }
 
         public DateTime EndDateTime { get; set; }

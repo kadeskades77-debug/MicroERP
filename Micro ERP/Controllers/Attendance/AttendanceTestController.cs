@@ -1,11 +1,14 @@
-﻿using MicroERP.Application.Features.EmployeeAttendance.Attendance.Interfaces;
+﻿using MicroERP.Application.Authorization.Permissions;
+using MicroERP.Application.Features.EmployeeAttendance.Attendance.Interfaces;
 using MicroERP.Application.Features.EmployeeAttendance.AttendanceLogs.Interfaces;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Micro_ERP.Controllers.Attendance;
 
 [ApiController]
 [Route("api/attendance-test")]
+[Authorize(Policy = HRPermissions.Attendance.Update)]
 public class AttendanceTestController : ControllerBase
 {
     private readonly IAttendanceLogProcessor _processor;

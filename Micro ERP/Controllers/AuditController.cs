@@ -1,4 +1,5 @@
-﻿using MicroERP.Application.Authorization.Permissions;
+﻿using Micro_ERP.Filters;
+using MicroERP.Application.Authorization.Permissions;
 using MicroERP.Application.Features.Audit.DTOs;
 using MicroERP.Application.Features.Audit.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -40,6 +41,7 @@ public class AuditController : ControllerBase
 
     [HttpGet("{id:int}")]
     [Authorize(Policy = AuditPermissions.Audit.View)]
+    [NoStore]
     public async Task<IActionResult> GetById(int id)
     {
         var result =

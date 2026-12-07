@@ -27,6 +27,7 @@ namespace MicroERP.Application.Features.Employees.Services
         private readonly IApplicationDbContext _context;
         private readonly IdentityService _authService;
         private readonly IUnitOfWork _unitOfWork;
+        private readonly IPositionAssignmentLock _positionLock;
         private readonly IAuditService _auditService;
         private readonly IEmployeeQueries _employeeQueries;
         private readonly IDepartmentQueries _departmentQueries;
@@ -39,6 +40,7 @@ namespace MicroERP.Application.Features.Employees.Services
            IApplicationDbContext context,
            IdentityService authService,
            IUnitOfWork unitOfWork,
+           IPositionAssignmentLock positionLock,
            IAuditService auditService,
            IEmployeeQueries employeeQueries,
            IDepartmentQueries departmentQueries,
@@ -50,6 +52,7 @@ namespace MicroERP.Application.Features.Employees.Services
             _context = context;
             _authService = authService;
             _unitOfWork = unitOfWork;
+            _positionLock = positionLock;
             _auditService = auditService;
             _employeeQueries = employeeQueries;
             _departmentQueries = departmentQueries;
@@ -375,123 +378,182 @@ namespace MicroERP.Application.Features.Employees.Services
                 int capturedOldDeptId = 0;
                 int capturedNewDeptId = 0;
 
-                var result =
-                    await _unitOfWork.ExecuteAsync(async () =>
-                    {
-                        var employee =
-                            await _employeeQueries.GetByIdAsync(employeeId);
+                const int maxTransferAttempts = 3;
 
-                        if (employee is null)
-                            return Result.Failure(
-                                "Employee not found.");
+                Result? result = null;
 
-                        var managedDept =
-                            await _departmentQueries
-                                .GetByManagerIdAsync(
-                                    employee.Id);
-
-                        if (managedDept is not null)
+                async Task<Result> RunTransferAsync(
+                    int? currentPositionId)
+                {
+                    return await _positionLock.ExecuteAsync(
+                        currentPositionId,
+                        employeeId,
+                        async scope =>
                         {
-                            return Result.Failure(
-                                "Cannot transfer a department " +
-                                "manager through ordinary " +
-                                "transfer. Use the dedicated " +
-                                "Manager Transfer flow.");
-                        }
-
-                        var newDepartment =
-                            await _departmentQueries.GetByIdAsync(
-                                dto.DepartmentId);
-
-                        if (newDepartment is null)
-                            return Result.Failure(
-                                "Department not found.");
-
-                        if (!newDepartment.IsActive)
-                            return Result.Failure(
-                                "Cannot transfer employee to an inactive department.");
-
-                        if (employee.DepartmentId == dto.DepartmentId)
-                            return Result.Failure(
-                                "Employee already belongs to this department.");
-
-                        if (employee.PositionId.HasValue)
-                        {
-                            var currentPosition =
-                                await _context.Positions
-                                    .FirstOrDefaultAsync(
-                                        x => x.Id ==
-                                            employee.PositionId.Value,
-                                        cancellationToken);
-
-                            if (currentPosition is not null &&
-                                currentPosition.AssignmentType
-                                    == PositionAssignmentType
-                                        .SinglePerDepartment)
+                            if (scope.Employee is null)
                             {
-                                var conflictExists =
-                                    await _context.Employees
-                                        .AnyAsync(
-                                            x =>
-                                                x.PositionId ==
-                                                    employee.PositionId &&
-                                                x.DepartmentId ==
-                                                    dto.DepartmentId &&
-                                                x.Id != employee.Id,
+                                return Result.Failure(
+                                    "Employee not found.");
+                            }
+
+                            if (scope.Employee.PositionId !=
+                                currentPositionId)
+                            {
+                                throw new StalePositionAssignmentException();
+                            }
+
+                            var employee =
+                                await _employeeQueries.GetByIdAsync(employeeId);
+
+                            if (employee is null)
+                                return Result.Failure(
+                                    "Employee not found.");
+
+                            var managedDept =
+                                await _departmentQueries
+                                    .GetByManagerIdAsync(
+                                        employee.Id);
+
+                            if (managedDept is not null)
+                            {
+                                return Result.Failure(
+                                    "Cannot transfer a department " +
+                                    "manager through ordinary " +
+                                    "transfer. Use the dedicated " +
+                                    "Manager Transfer flow.");
+                            }
+
+                            var newDepartment =
+                                await _departmentQueries.GetByIdAsync(
+                                    dto.DepartmentId);
+
+                            if (newDepartment is null)
+                                return Result.Failure(
+                                    "Department not found.");
+
+                            if (!newDepartment.IsActive)
+                                return Result.Failure(
+                                    "Cannot transfer employee to an inactive department.");
+
+                            if (employee.DepartmentId == dto.DepartmentId)
+                                return Result.Failure(
+                                    "Employee already belongs to this department.");
+
+                            if (employee.PositionId.HasValue)
+                            {
+                                var currentPosition =
+                                    await _context.Positions
+                                        .FirstOrDefaultAsync(
+                                            x => x.Id ==
+                                                employee.PositionId.Value,
                                             cancellationToken);
 
-                                if (conflictExists)
+                                if (currentPosition is not null &&
+                                    currentPosition.AssignmentType
+                                        == PositionAssignmentType
+                                            .SinglePerDepartment)
                                 {
-                                    return Result.Failure(
-                                        "Cannot transfer employee. " +
-                                        "The current position is already " +
-                                        "assigned to another employee in " +
-                                        "the target department.");
+                                    var conflictExists =
+                                        await _context.Employees
+                                            .AnyAsync(
+                                                x =>
+                                                    x.PositionId ==
+                                                        employee.PositionId &&
+                                                    x.DepartmentId ==
+                                                        dto.DepartmentId &&
+                                                    x.Id != employee.Id,
+                                                cancellationToken);
+
+                                    if (conflictExists)
+                                    {
+                                        return Result.Failure(
+                                            "Cannot transfer employee. " +
+                                            "The current position is already " +
+                                            "assigned to another employee in " +
+                                            "the target department.");
+                                    }
                                 }
                             }
-                        }
 
-                        var oldDepartmentId =
-                            employee.DepartmentId;
+                            var oldDepartmentId =
+                                employee.DepartmentId;
 
-                        employee.DepartmentId =
-                            dto.DepartmentId;
+                            employee.DepartmentId =
+                                dto.DepartmentId;
 
-                        await _auditService.LogAsync(
-                            AuditActions.Update,
-                            nameof(Employee),
-                            employee.Id.ToString(),
-                            new
-                            {
-                                DepartmentId = oldDepartmentId
-                            },
-                            new
-                            {
-                                employee.DepartmentId
-                            });
+                            await _auditService.LogAsync(
+                                AuditActions.Update,
+                                nameof(Employee),
+                                employee.Id.ToString(),
+                                new
+                                {
+                                    DepartmentId = oldDepartmentId
+                                },
+                                new
+                                {
+                                    employee.DepartmentId
+                                });
 
-                        await _context.SaveChangesAsync(
-                            cancellationToken);
+                            await _context.SaveChangesAsync(
+                                cancellationToken);
 
-                        transferEmployeeUserId =
-                            employee.UserId;
-                        transferEmployeeName =
-                            employee.User.FullName;
-                        var oldDepartment =
-                            await _departmentQueries.GetByIdAsync(
-                                oldDepartmentId);
-                        oldDeptName =
-                            oldDepartment?.NameEn;
-                        newDeptName =
-                            newDepartment.NameEn;
-                        capturedOldDeptId =
-                            oldDepartmentId;
-                        capturedNewDeptId =
-                            dto.DepartmentId;
+                            transferEmployeeUserId =
+                                employee.UserId;
+                            transferEmployeeName =
+                                employee.User.FullName;
+                            var oldDepartment =
+                                await _departmentQueries.GetByIdAsync(
+                                    oldDepartmentId);
+                            oldDeptName =
+                                oldDepartment?.NameEn;
+                            newDeptName =
+                                newDepartment.NameEn;
+                            capturedOldDeptId =
+                                oldDepartmentId;
+                            capturedNewDeptId =
+                                dto.DepartmentId;
 
-                        return Result.Succeeded(
-                            "Employee transferred successfully.");
-                    });
+                            return Result.Succeeded(
+                                "Employee transferred successfully.");
+                        },
+                        cancellationToken);
+                }
+
+                for (var attempt = 1;
+                    attempt <= maxTransferAttempts;
+                    attempt++)
+                {
+                    var currentPositionId =
+                        await _context.Employees
+                            .AsNoTracking()
+                            .Where(x => x.Id == employeeId)
+                            .Select(x => (int?)x.PositionId)
+                            .FirstOrDefaultAsync(
+                                cancellationToken);
+
+                    try
+                    {
+                        result = await RunTransferAsync(
+                            currentPositionId);
+
+                        break;
+                    }
+                    catch (StalePositionAssignmentException)
+                        when (attempt < maxTransferAttempts)
+                    {
+                        // The employee's position changed
+                        // concurrently between the unlocked
+                        // pre-read and the position lock.
+                        // Retry using the state observed
+                        // under the lock.
+                    }
+                }
+
+                if (result is null)
+                {
+                    return Result.Failure(
+                        "An unexpected error occurred.");
+                }
 
                 if (!result.Success)
                     return result;
@@ -1813,6 +1875,7 @@ namespace MicroERP.Application.Features.Employees.Services
                 var employees =
                  await _context.Employees
                      .AsNoTracking()
+                     .Where(x => x.IsActive)
                      .OrderBy(x => x.User.FullName)
                      .Select(x => new LookupDto
                      {

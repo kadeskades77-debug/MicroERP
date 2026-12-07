@@ -11,8 +11,8 @@ public interface IPayrollAdjustmentService
         CancellationToken cancellationToken);
 
 
-    Task<Result<List<PayrollAdjustmentDto>>>
-           CreateForAllEmployeesAsync(
+    Task<Result<BatchAdjustmentResultDto>>
+           CreateBatchAsync(
                CreatePayrollAdjustmentForAllEmployeesDto dto,
                CancellationToken cancellationToken = default);
 

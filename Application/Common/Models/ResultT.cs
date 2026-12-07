@@ -1,4 +1,6 @@
-﻿namespace MicroERP.Application.Common.Models;
+﻿using System.Text.Json.Serialization;
+
+namespace MicroERP.Application.Common.Models;
 
 public class Result<T>
 {
@@ -9,6 +11,23 @@ public class Result<T>
     public T? Data { get; set; }
 
     public bool RequiresConfirmation { get; set; }
+
+    // Optional pagination metadata. These properties are omitted from the
+    // response when not set so existing non-paged responses stay unchanged.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TotalCount { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? PageNumber { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? PageSize { get; set; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? TotalPages =>
+        TotalCount.HasValue && PageSize is > 0
+            ? (int)Math.Ceiling((double)TotalCount.Value / PageSize.Value)
+            : null;
 
     public static Result<T> Succeeded(
         T data,

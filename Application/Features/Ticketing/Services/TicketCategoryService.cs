@@ -1,3 +1,4 @@
+using FluentValidation;
 using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.Audit.Interfaces;
@@ -14,13 +15,19 @@ public class TicketCategoryService : ITicketCategoryService
 {
     private readonly IApplicationDbContext _context;
     private readonly IAuditService _auditService;
+    private readonly IValidator<CreateTicketCategoryDto> _createCategoryValidator;
+    private readonly IValidator<UpdateTicketCategoryDto> _updateCategoryValidator;
 
     public TicketCategoryService(
         IApplicationDbContext context,
-        IAuditService auditService)
+        IAuditService auditService,
+        IValidator<CreateTicketCategoryDto> createCategoryValidator,
+        IValidator<UpdateTicketCategoryDto> updateCategoryValidator)
     {
         _context = context;
         _auditService = auditService;
+        _createCategoryValidator = createCategoryValidator;
+        _updateCategoryValidator = updateCategoryValidator;
     }
 
     // =========================================================
@@ -34,6 +41,23 @@ public class TicketCategoryService : ITicketCategoryService
         // =====================================================
         // Validate
         // =====================================================
+
+        if (dto is null)
+        {
+            return Result<TicketCategoryDto>.Failure(
+                "Request is required.");
+        }
+
+        var createValidation =
+            await _createCategoryValidator.ValidateAsync(dto, ct);
+
+        if (!createValidation.IsValid)
+        {
+            return Result<TicketCategoryDto>.Failure(
+                string.Join(
+                    Environment.NewLine,
+                    createValidation.Errors.Select(x => x.ErrorMessage)));
+        }
 
         if (string.IsNullOrWhiteSpace(dto.Name))
         {
@@ -84,7 +108,7 @@ public class TicketCategoryService : ITicketCategoryService
         // Audit
         // =====================================================
 
-        await _auditService.LogAsync(
+        await TryLogAuditAsync(
             AuditActions.Create,
             nameof(TicketCategory),
             category.Id.ToString(),
@@ -93,7 +117,8 @@ public class TicketCategoryService : ITicketCategoryService
             {
                 category.Name,
                 category.Description
-            });
+            },
+            ct);
 
         // =====================================================
         // Result
@@ -172,6 +197,23 @@ public class TicketCategoryService : ITicketCategoryService
         {
             return Result<TicketCategoryDto>.Failure(
                 "Invalid category ID.");
+        }
+
+        if (dto is null)
+        {
+            return Result<TicketCategoryDto>.Failure(
+                "Request is required.");
+        }
+
+        var updateValidation =
+            await _updateCategoryValidator.ValidateAsync(dto, ct);
+
+        if (!updateValidation.IsValid)
+        {
+            return Result<TicketCategoryDto>.Failure(
+                string.Join(
+                    Environment.NewLine,
+                    updateValidation.Errors.Select(x => x.ErrorMessage)));
         }
 
         // =====================================================
@@ -275,12 +317,13 @@ public class TicketCategoryService : ITicketCategoryService
         // Audit
         // =====================================================
 
-        await _auditService.LogAsync(
+        await TryLogAuditAsync(
             AuditActions.Update,
             nameof(TicketCategory),
             category.Id.ToString(),
             oldValues,
-            newValues);
+            newValues,
+            ct);
 
         // =====================================================
         // Result
@@ -362,7 +405,7 @@ public class TicketCategoryService : ITicketCategoryService
         // Audit
         // =====================================================
 
-        await _auditService.LogAsync(
+        await TryLogAuditAsync(
             AuditActions.Delete,
             nameof(TicketCategory),
             category.Id.ToString(),
@@ -373,7 +416,8 @@ public class TicketCategoryService : ITicketCategoryService
                 category.Description,
                 category.IsActive,
                 category.IsDeleted
-            });
+            },
+            ct);
 
         // =====================================================
         // Result
@@ -397,6 +441,37 @@ public class TicketCategoryService : ITicketCategoryService
             Description = category.Description,
             IsActive = category.IsActive
         };
+    }
+
+    // =========================================================
+    // Audit (best effort)
+    // =========================================================
+
+    // The business operation is already committed before audit is written,
+    // so an audit write failure must not turn a successful operation into
+    // an error response (same best-effort pattern as notification helpers).
+    private async Task TryLogAuditAsync(
+        string action,
+        string entityName,
+        string? entityId = null,
+        object? oldValues = null,
+        object? newValues = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            await _auditService.LogAsync(
+                action,
+                entityName,
+                entityId,
+                oldValues,
+                newValues,
+                ct);
+        }
+        catch
+        {
+            // Audit failure must not affect the ticket operation.
+        }
     }
 }
 

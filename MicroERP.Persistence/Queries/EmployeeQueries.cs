@@ -24,6 +24,7 @@ public class EmployeeQueries : IEmployeeQueries
             _context.Employees
                 .Include(x => x.User)
                 .Include(x => x.Department)
+                .Include(x => x.Position)
                 .Include(x => x.WorkSchedule);
 
         if (!string.IsNullOrWhiteSpace(filter?.Search))
@@ -34,7 +35,8 @@ public class EmployeeQueries : IEmployeeQueries
             {
                 EmployeeSearchBy.Name =>
                     query.Where(x =>
-                        x.User.FullName.StartsWith(search)),
+                        x.User.FullName.ToLower().Contains(
+                            search.ToLower())),
 
                 EmployeeSearchBy.Email =>
                     query.Where(x =>
@@ -116,6 +118,8 @@ public class EmployeeQueries : IEmployeeQueries
     {
         return await _context.Employees
             .Include(x => x.User)
+            .Include(x => x.Department)
+            .Include(x => x.Position)
             .FirstOrDefaultAsync(x => x.UserId == userId);
     }
 
@@ -133,6 +137,7 @@ public class EmployeeQueries : IEmployeeQueries
         return await _context.Employees
             .Include(x => x.User)
             .Include(x => x.Department)
+            .Include(x => x.Position)
             .FirstOrDefaultAsync(x => x.Id == id);
     }
 

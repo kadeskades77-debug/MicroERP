@@ -406,6 +406,8 @@ public class EmployeeEvaluationService : IEmployeeEvaluationService
                 .AsNoTracking()
                 .Include(x => x.Employee)
                     .ThenInclude(x => x.User)
+                .Include(x => x.Employee)
+                    .ThenInclude(x => x.Department)
                 .Include(x => x.Evaluator)
                 .Include(x => x.Period)
                 .Include(x => x.Template)
@@ -439,7 +441,7 @@ public class EmployeeEvaluationService : IEmployeeEvaluationService
                 "Bulk create data is required.");
         }
 
-        if (dto.EmployeeIds == null || dto.EmployeeIds.Count == 0)
+        if (dto.Employees == null || dto.Employees.Count == 0)
         {
             return Result<BulkCreateEmployeeEvaluationResultDto>.Failure(
                 "At least one employee is required.");
@@ -507,14 +509,55 @@ public class EmployeeEvaluationService : IEmployeeEvaluationService
                 "Evaluation template is not active.");
         }
 
+        if (template.Criteria.Count == 0)
+        {
+            return Result<BulkCreateEmployeeEvaluationResultDto>.Failure(
+                "Evaluation template has no criteria.");
+        }
+
 
         // =========================================================
-        // Validate Employees
+        // Template Criteria (server-derived Manual set)
         // =========================================================
+
+        var templateCriteria =
+            template.Criteria
+                .ToDictionary(x => x.Id);
+
+        var manualCriteria =
+            template.Criteria
+                .Where(x =>
+                    x.Source ==
+                    EvaluationCriterionSource.Manual)
+                .ToList();
+
+        var attendanceCriteria =
+            template.Criteria
+                .Where(x =>
+                    x.Source ==
+                    EvaluationCriterionSource.AttendancePerformance)
+                .ToList();
+
+
+        // =========================================================
+        // Selected Employees (distinct; first entry wins)
+        // =========================================================
+
+        var employeeEntries =
+            dto.Employees
+                .Where(x => x != null)
+                .DistinctBy(x => x.EmployeeId)
+                .ToList();
+
+        if (employeeEntries.Count == 0)
+        {
+            return Result<BulkCreateEmployeeEvaluationResultDto>.Failure(
+                "At least one employee is required.");
+        }
 
         var distinctEmployeeIds =
-            dto.EmployeeIds
-                .Distinct()
+            employeeEntries
+                .Select(x => x.EmployeeId)
                 .ToList();
 
         var employees =
@@ -526,6 +569,9 @@ public class EmployeeEvaluationService : IEmployeeEvaluationService
 
         var foundEmployeeIds =
             employees.Select(x => x.Id).ToHashSet();
+
+        var employeesById =
+            employees.ToDictionary(x => x.Id);
 
 
         // =========================================================
@@ -546,6 +592,77 @@ public class EmployeeEvaluationService : IEmployeeEvaluationService
 
 
         // =========================================================
+        // Validate Submitted Manual Criterion Scores
+        // The applicable Manual set is derived from the template on
+        // the server; every submitted employee must match it exactly.
+        // =========================================================
+
+        foreach (var entry in employeeEntries)
+        {
+            var employeeName =
+                foundEmployeeIds.Contains(entry.EmployeeId)
+                    ? employeesById[entry.EmployeeId].User.FullName
+                    : $"Employee #{entry.EmployeeId}";
+
+            var submittedItems =
+                entry.Items ?? new List<CreateEmployeeEvaluationItemDto>();
+
+            var submittedCriterionIds =
+                submittedItems
+                    .Select(x => x.CriterionId)
+                    .ToList();
+
+            if (submittedCriterionIds.Count !=
+                submittedCriterionIds.Distinct().Count())
+            {
+                return Result<BulkCreateEmployeeEvaluationResultDto>.Failure(
+                    $"Employee '{employeeName}': a criterion cannot be added more than once.");
+            }
+
+            foreach (var itemDto in submittedItems)
+            {
+                if (!templateCriteria.TryGetValue(
+                        itemDto.CriterionId,
+                        out var criterion))
+                {
+                    return Result<BulkCreateEmployeeEvaluationResultDto>.Failure(
+                        $"Employee '{employeeName}': criterion {itemDto.CriterionId} does not belong to the selected template.");
+                }
+
+                if (criterion.Source ==
+                    EvaluationCriterionSource.AttendancePerformance)
+                {
+                    return Result<BulkCreateEmployeeEvaluationResultDto>.Failure(
+                        $"Employee '{employeeName}': criterion '{criterion.Name}' is calculated automatically and its score cannot be entered manually.");
+                }
+
+                if (itemDto.Score < 0)
+                {
+                    return Result<BulkCreateEmployeeEvaluationResultDto>.Failure(
+                        $"Employee '{employeeName}': score for criterion '{criterion.Name}' cannot be negative.");
+                }
+
+                if (itemDto.Score > criterion.MaxScore)
+                {
+                    return Result<BulkCreateEmployeeEvaluationResultDto>.Failure(
+                        $"Employee '{employeeName}': score for criterion '{criterion.Name}' cannot exceed {criterion.MaxScore}.");
+                }
+            }
+
+            var missingCriterion =
+                manualCriteria
+                    .FirstOrDefault(x =>
+                        !submittedCriterionIds.Contains(x.Id));
+
+            if (missingCriterion != null)
+            {
+                return Result<BulkCreateEmployeeEvaluationResultDto>.Failure(
+                    $"Employee '{employeeName}': missing score for criterion '{missingCriterion.Name}'.");
+            }
+        }
+
+
+        // =========================================================
         // Build Results
         // =========================================================
 
@@ -560,8 +677,10 @@ public class EmployeeEvaluationService : IEmployeeEvaluationService
         // Create Evaluations
         // =========================================================
 
-        foreach (var employeeId in distinctEmployeeIds)
+        foreach (var entry in employeeEntries)
         {
+            var employeeId = entry.EmployeeId;
+
             // --- Employee not found ---
             if (!foundEmployeeIds.Contains(employeeId))
             {
@@ -605,10 +724,168 @@ public class EmployeeEvaluationService : IEmployeeEvaluationService
                     Status = EmployeeEvaluationStatus.Draft
                 };
 
-            _context.EmployeeEvaluations.Add(evaluation);
-
             var empName =
                 employees.First(x => x.Id == employeeId).User.FullName;
+
+
+            // -----------------------------------------------------
+            // Manual Criteria Items
+            // (same persistence mechanism as the single-create flow)
+            // -----------------------------------------------------
+
+            var submittedItems =
+                entry.Items ?? new List<CreateEmployeeEvaluationItemDto>();
+
+            foreach (var itemDto in submittedItems)
+            {
+                var criterion =
+                    templateCriteria[itemDto.CriterionId];
+
+                evaluation.Items.Add(
+                    new EmployeeEvaluationItem
+                    {
+                        CriterionId = criterion.Id,
+
+                        Score = itemDto.Score,
+
+                        Notes = GetEvaluationMessage(criterion.Name, itemDto.Score)
+                    });
+            }
+
+
+            // -----------------------------------------------------
+            // Attendance Performance Criteria (automatic)
+            // (same server-side calculation as the single-create flow;
+            //  never accepted from the request payload)
+            // -----------------------------------------------------
+
+            if (attendanceCriteria.Count > 0)
+            {
+                var year = period.StartDate.Year;
+                var month = period.StartDate.Month;
+
+                var attendanceResult =
+                    await _attendancePerformanceQueries
+                        .GetByEmployeeAndMonthAsync(
+                            employeeId,
+                            year,
+                            month,
+                            ct);
+
+                if (!attendanceResult.Success)
+                {
+                    skippedItems.Add(
+                        new BulkCreateEmployeeEvaluationItemResultDto
+                        {
+                            EmployeeId = employeeId,
+                            EmployeeName = empName,
+                            Reason = attendanceResult.Message
+                                ?? "Attendance performance not found."
+                        });
+
+                    continue;
+                }
+
+                if (attendanceResult.Data == null)
+                {
+                    skippedItems.Add(
+                        new BulkCreateEmployeeEvaluationItemResultDto
+                        {
+                            EmployeeId = employeeId,
+                            EmployeeName = empName,
+                            Reason = "Attendance performance data not found."
+                        });
+
+                    continue;
+                }
+
+                var attendanceScore =
+                    attendanceResult.Data.AttendanceScore;
+
+                var attendanceRejected = false;
+
+                foreach (var criterion in attendanceCriteria)
+                {
+                    if (attendanceScore < 0)
+                    {
+                        skippedItems.Add(
+                            new BulkCreateEmployeeEvaluationItemResultDto
+                            {
+                                EmployeeId = employeeId,
+                                EmployeeName = empName,
+                                Reason = $"Attendance score for criterion '{criterion.Name}' cannot be negative."
+                            });
+
+                        attendanceRejected = true;
+                        break;
+                    }
+
+                    if (attendanceScore > criterion.MaxScore)
+                    {
+                        skippedItems.Add(
+                            new BulkCreateEmployeeEvaluationItemResultDto
+                            {
+                                EmployeeId = employeeId,
+                                EmployeeName = empName,
+                                Reason = $"Attendance score for criterion '{criterion.Name}' cannot exceed {criterion.MaxScore}."
+                            });
+
+                        attendanceRejected = true;
+                        break;
+                    }
+                }
+
+                if (attendanceRejected)
+                {
+                    continue;
+                }
+
+                foreach (var criterion in attendanceCriteria)
+                {
+                    evaluation.Items.Add(
+                        new EmployeeEvaluationItem
+                        {
+                            CriterionId = criterion.Id,
+
+                            Score = attendanceScore,
+
+                            Notes = GetEvaluationMessage(criterion.Name, attendanceScore)
+                        });
+                }
+            }
+
+
+            // -----------------------------------------------------
+            // TotalScore / FinalRate (existing calculation rules)
+            // -----------------------------------------------------
+
+            var itemDtos =
+                evaluation.Items
+                    .Select(x => new EmployeeEvaluationItemDto
+                    {
+                        CriterionId = x.CriterionId,
+                        CriterionName = templateCriteria[x.CriterionId].Name,
+                        MaxScore = templateCriteria[x.CriterionId].MaxScore,
+                        Weight = templateCriteria[x.CriterionId].Weight,
+                        Score = x.Score,
+                        Notes = x.Notes
+                    })
+                    .ToList();
+
+            evaluation.TotalScore =
+                _evaluationCalculationService
+                    .CalculateTotalScore(itemDtos);
+
+            evaluation.FinalRate =
+                _evaluationCalculationService
+                    .CalculateFinalRate(evaluation.TotalScore);
+
+
+            // -----------------------------------------------------
+            // Add evaluation (saved with the batch below)
+            // -----------------------------------------------------
+
+            _context.EmployeeEvaluations.Add(evaluation);
 
             createdItems.Add(
                 new BulkCreateEmployeeEvaluationItemResultDto

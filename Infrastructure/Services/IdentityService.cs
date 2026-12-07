@@ -1,4 +1,5 @@
 using MicroERP.Application.Authorization.Interfaces;
+using MicroERP.Application.Authorization.Permissions;
 using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.Audit.Interfaces;
@@ -23,7 +24,8 @@ public class IdentityService : MicroERP.Application.Features.Authorization.Auth.
     private readonly IAuthorizationManager _authorizationManager;
     private readonly IAuditService _auditService;
     private readonly IApplicationDbContext _context;
-    public IdentityService(UserManager<ApplicationUser> userManager, IJwtService jwtService, RoleManager<ApplicationRole> roleManager, ICredentialGenerator credentialGenerator, SignInManager<ApplicationUser> signInManager, IAuthorizationManager authorizationManager, IAuditService auditService, IApplicationDbContext context)
+    private readonly ICurrentUserService _currentUserService;
+    public IdentityService(UserManager<ApplicationUser> userManager, IJwtService jwtService, RoleManager<ApplicationRole> roleManager, ICredentialGenerator credentialGenerator, SignInManager<ApplicationUser> signInManager, IAuthorizationManager authorizationManager, IAuditService auditService, IApplicationDbContext context, ICurrentUserService currentUserService)
     {
         _userManager = userManager;
         _jwtService = jwtService;
@@ -33,6 +35,7 @@ public class IdentityService : MicroERP.Application.Features.Authorization.Auth.
         _authorizationManager = authorizationManager;
         _auditService = auditService;
         _context = context;
+        _currentUserService = currentUserService;
     }
 
     public async Task<Result> RegisterAsync(RegisterDto dto)
@@ -549,7 +552,30 @@ public async Task<Result> ChangeEmailAsync(ChangeEmailDto dto)
         if (user is null)
             return Result<UserDetailDto>.Failure("User not found.");
 
-        var roles = await _userManager.GetRolesAsync(user);
+        // Role membership is exposed only to actors holding
+        // RolePermission.UserRole.View (the same key that guards
+        // GET /api/UserRoles/user/{userId}). Identity-only viewers
+        // (Identity.User.View) still receive every other detail
+        // field, but not the role list. Fail-closed when the actor
+        // cannot be resolved.
+        var visibleRoles = new List<string>();
+
+        var actorId = _currentUserService.UserId;
+
+        if (!string.IsNullOrWhiteSpace(actorId))
+        {
+            var actorPermissions =
+                await _authorizationManager.GetPermissionsByUserAsync(
+                    actorId);
+
+            if (actorPermissions.Contains(
+                    RolePermissionPermissions.UserRole.View,
+                    StringComparer.OrdinalIgnoreCase))
+            {
+                visibleRoles =
+                    (await _userManager.GetRolesAsync(user)).ToList();
+            }
+        }
 
         var permissionGroupKeys = await _context
             .UserPermissionAssignments
@@ -577,7 +603,7 @@ public async Task<Result> ChangeEmailAsync(ChangeEmailDto dto)
                 user.LockoutEnd > DateTimeOffset.UtcNow,
             EmployeeId = employeeId,
             EmployeeName = employeeName,
-            Roles = roles.ToList(),
+            Roles = visibleRoles,
             DirectPermissionGroupKeys = permissionGroupKeys
         };
 

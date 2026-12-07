@@ -198,27 +198,6 @@ public class JobApplicationController : BaseApiController
     }
 
     // =========================================================
-    // Change Status
-    // =========================================================
-
-    [HttpPost("{id:int}/status")]
-    [Authorize(
-        Policy = RecruitmentPermissions.JobApplication.Update)]
-    public async Task<IActionResult> ChangeStatus(
-        int id,
-        ChangeStatusDto dto,
-        CancellationToken cancellationToken)
-    {
-        var result =
-            await _jobApplicationService.ChangeStatusAsync(
-                id,
-                dto,
-                cancellationToken);
-
-        return HandleResult(result);
-    }
-
-    // =========================================================
     // Reject
     // =========================================================
 

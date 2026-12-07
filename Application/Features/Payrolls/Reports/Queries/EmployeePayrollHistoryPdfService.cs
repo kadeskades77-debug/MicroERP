@@ -35,7 +35,7 @@ public class EmployeePayrollHistoryPdfService
                 "Employee payroll history was not found.");
         }
 
-        var data = result.Data;
+        var data = result.Data.Items;
 
         if (data.Count == 0)
         {

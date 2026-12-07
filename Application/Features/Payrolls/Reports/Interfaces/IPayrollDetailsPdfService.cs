@@ -8,6 +8,7 @@ namespace MicroERP.Application.Features.Payrolls.Reports.Interfaces
     {
         Task<byte[]> GenerateAsync(
             PayrollDetailsFilterDto filter,
-            CancellationToken cancellationToken = default);
+            CancellationToken cancellationToken = default,
+            bool includeBankDetails = false);
     }
 }

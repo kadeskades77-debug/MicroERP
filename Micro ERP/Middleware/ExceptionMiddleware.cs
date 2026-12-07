@@ -5,11 +5,18 @@ namespace MicroERP.API.Middlewares
 {
     public class ExceptionMiddleware
     {
-        private readonly RequestDelegate _next;
+        private const string GenericErrorMessage =
+            "An unexpected error occurred. Please try again later.";
 
-        public ExceptionMiddleware(RequestDelegate next)
+        private readonly RequestDelegate _next;
+        private readonly ILogger<ExceptionMiddleware> _logger;
+
+        public ExceptionMiddleware(
+            RequestDelegate next,
+            ILogger<ExceptionMiddleware> logger)
         {
             _next = next;
+            _logger = logger;
         }
 
         public async Task InvokeAsync(HttpContext context)
@@ -20,25 +27,60 @@ namespace MicroERP.API.Middlewares
             }
             catch (NotFoundException ex)
             {
-                context.Response.StatusCode = 404;
+                _logger.LogWarning(
+                    ex,
+                    "NotFoundException handled for {Method} {Path}",
+                    context.Request.Method,
+                    context.Request.Path);
 
-                await context.Response.WriteAsync(
-                    JsonSerializer.Serialize(
-                        new { message = ex.Message }));
+                await WriteErrorResponseAsync(context, 404, ex.Message);
+            }
+            catch (ValidationException ex)
+            {
+                _logger.LogWarning(
+                    ex,
+                    "ValidationException handled for {Method} {Path}",
+                    context.Request.Method,
+                    context.Request.Path);
+
+                await WriteErrorResponseAsync(context, 400, ex.Message);
             }
             catch (BusinessException ex)
             {
-                context.Response.StatusCode = 400;
+                _logger.LogWarning(
+                    ex,
+                    "BusinessException handled for {Method} {Path}",
+                    context.Request.Method,
+                    context.Request.Path);
 
-                await context.Response.WriteAsync(
-                    JsonSerializer.Serialize(
-                        new { message = ex.Message }));
+                await WriteErrorResponseAsync(context, 400, ex.Message);
             }
             catch (Exception ex)
             {
-                Console.WriteLine(ex.ToString());
-                throw;
+                _logger.LogError(
+                    ex,
+                    "Unhandled exception for {Method} {Path}",
+                    context.Request.Method,
+                    context.Request.Path);
+
+                await WriteErrorResponseAsync(context, 500, GenericErrorMessage);
             }
+        }
+
+        private static async Task WriteErrorResponseAsync(
+            HttpContext context,
+            int statusCode,
+            string message)
+        {
+            if (context.Response.HasStarted)
+                return;
+
+            context.Response.StatusCode = statusCode;
+            context.Response.ContentType = "application/json";
+
+            await context.Response.WriteAsync(
+                JsonSerializer.Serialize(
+                    new { message }));
         }
     }
 }

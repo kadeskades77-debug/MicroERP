@@ -1,5 +1,6 @@
-﻿using MicroERP.Application.Authorization;
+using MicroERP.Application.Authorization;
 using MicroERP.Application.Authorization.Interfaces;
+using MicroERP.Application.Authorization.Permissions;
 using MicroERP.Domain.Identity;
 using MicroERP.Domin.Identity;
 using Microsoft.AspNetCore.Identity;
@@ -9,8 +10,7 @@ namespace MicroERP.Persistence.Authorization;
 
 public class PermissionSeeder
 {
-    private const string SuperAdminGroupKey = "SuperAdmin";
-    private const string SuperAdminRoleName = "SuperAdmin";
+    private const string AdminBootstrapEmail = "admin@microerp.com";
 
     private readonly ApplicationDbContext _context;
     private readonly RoleManager<ApplicationRole> _roleManager;
@@ -80,11 +80,36 @@ public class PermissionSeeder
                     superAdminGroup);
 
                 // =================================================
-                // Assign Super Admin Users
+                // A6: Remove Protected SuperAdmin.* Links
+                // (scoped cleanup of legacy rows on the generic group)
                 // =================================================
 
-                await AssignSuperAdminUsersAsync(
+                await CleanupProtectedSuperAdminGroupLinksAsync(
                     superAdminGroup);
+
+                // =================================================
+                // Super Admin Promoter Role + Group Link
+                // =================================================
+
+                await EnsureSuperAdminPromoterRoleAsync();
+
+                await EnsureSuperAdminPromoterGroupLinkAsync();
+
+                // =================================================
+                // Admin Bootstrap: ManagePromoters Assignment
+                // (no user is ever created here)
+                // =================================================
+
+                await EnsureAdminPromotionManagersAssignmentAsync();
+
+                // =================================================
+                // P3: Link Every Ordinary Group To SuperAdmin Role
+                // (runs only after the SuperAdmin Role and ALL
+                // provider groups - including soft-deleted ones
+                // restored above - have been ensured)
+                // =================================================
+
+                await LinkOrdinaryGroupsToSuperAdminRoleAsync();
 
                 // =================================================
                 // Save
@@ -374,7 +399,7 @@ public class PermissionSeeder
                 .FirstOrDefaultAsync(
                     x =>
                         x.Key ==
-                        SuperAdminGroupKey);
+                        SuperAdminKeys.Group);
 
         // =========================================================
         // Create Group
@@ -385,7 +410,7 @@ public class PermissionSeeder
             group =
                 new PermissionGroup
                 {
-                    Key = SuperAdminGroupKey,
+                    Key = SuperAdminKeys.Group,
                     Name = "Super Admin",
                     Description =
                         "Full system permissions.",
@@ -436,7 +461,7 @@ public class PermissionSeeder
         var role =
             await _roleManager
                 .FindByNameAsync(
-                    SuperAdminRoleName);
+                    SuperAdminKeys.Role);
 
         // =========================================================
         // Existing Role
@@ -452,7 +477,7 @@ public class PermissionSeeder
         role =
             new ApplicationRole
             {
-                Name = SuperAdminRoleName,
+                Name = SuperAdminKeys.Role,
                 Description =
                     "Full system administrator role.",
                 IsSystem = true
@@ -538,6 +563,10 @@ public class PermissionSeeder
             allPermissions
                 .Where(
                     permission =>
+                        // A3: protected SuperAdmin.* permissions are never
+                        // linked into the generic SuperAdmin group.
+                        !permission.Key.StartsWith(
+                            SuperAdminKeys.ProtectedPermissionPrefix) &&
                         !linkedIds.Contains(
                             permission.Id) &&
                         !trackedPermissionIds.Contains(
@@ -563,71 +592,216 @@ public class PermissionSeeder
     }
 
     // =========================================================
-    // Assign Super Admin Group To Super Admin Users
+    // A6: Cleanup Protected Permissions On Generic Super Admin Group
     // =========================================================
 
-    private async Task AssignSuperAdminUsersAsync(
+    private async Task CleanupProtectedSuperAdminGroupLinksAsync(
         PermissionGroup group)
     {
         // =========================================================
-        // Get Super Admin Role
+        // Verify Exact Target Group
+        // =========================================================
+
+        if (!string.Equals(
+                group.Key,
+                SuperAdminKeys.Group,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        // =========================================================
+        // Collect Affected Links (prefix-scoped)
+        // =========================================================
+
+        var affected =
+            await _context.PermissionGroupPermissions
+                .Where(
+                    x =>
+                        x.PermissionGroupId ==
+                            group.Id &&
+                        x.Permission.Key.StartsWith(
+                            SuperAdminKeys.ProtectedPermissionPrefix))
+                .ToListAsync();
+
+        if (affected.Count == 0)
+            return;
+
+        // =========================================================
+        // Remove
+        // =========================================================
+
+        _context.PermissionGroupPermissions
+            .RemoveRange(affected);
+    }
+
+    // =========================================================
+    // Ensure Super Admin Promoter Role
+    // =========================================================
+
+    private async Task EnsureSuperAdminPromoterRoleAsync()
+    {
+        var exists =
+            await _roleManager.RoleExistsAsync(
+                SuperAdminKeys.PromoterRole);
+
+        if (exists)
+            return;
+
+        var result =
+            await _roleManager.CreateAsync(
+                new ApplicationRole
+                {
+                    Name = SuperAdminKeys.PromoterRole,
+                    Description =
+                        "Promotes users to SuperAdmin through the SuperAdmin portal.",
+                    IsSystem = true
+                });
+
+        if (!result.Succeeded)
+        {
+            throw new InvalidOperationException(
+                string.Join(
+                    Environment.NewLine,
+                    result.Errors
+                        .Select(
+                            x =>
+                                x.Description)));
+        }
+    }
+
+    // =========================================================
+    // Link Promoter Role To Promoter Group
+    // =========================================================
+
+    private async Task EnsureSuperAdminPromoterGroupLinkAsync()
+    {
+        var role =
+            await _roleManager.FindByNameAsync(
+                SuperAdminKeys.PromoterRole);
+
+        if (role is null)
+            return;
+
+        var group =
+            await _context.PermissionGroups
+                .FirstOrDefaultAsync(
+                    x =>
+                        x.Key ==
+                        SuperAdminKeys.PromoterGroup);
+
+        if (group is null)
+            return;
+
+        var existsInDatabase =
+            await _context.RolePermissionGroups
+                .AnyAsync(
+                    x =>
+                        x.RoleId == role.Id &&
+                        x.PermissionGroupId ==
+                            group.Id);
+
+        if (existsInDatabase)
+            return;
+
+        var existsInTracker =
+            _context.ChangeTracker
+                .Entries<RolePermissionGroup>()
+                .Any(
+                    x =>
+                        x.Entity.RoleId == role.Id &&
+                        x.Entity.PermissionGroupId ==
+                            group.Id &&
+                        x.State !=
+                            EntityState.Deleted);
+
+        if (existsInTracker)
+            return;
+
+        await _context.RolePermissionGroups
+            .AddAsync(
+                new RolePermissionGroup
+                {
+                    RoleId = role.Id,
+                    PermissionGroupId = group.Id
+                });
+    }
+
+    // =========================================================
+    // P3: Link Every Ordinary Group To The SuperAdmin Role
+    // (startup backfill; idempotent; existing links preserved)
+    // =========================================================
+
+    private async Task LinkOrdinaryGroupsToSuperAdminRoleAsync()
+    {
+        // =========================================================
+        // Flush pending provider work first (soft-deleted restores
+        // are still only in the change tracker here) so the
+        // active-group query below sees restored rows as active
+        // inside this same startup cycle.
+        // =========================================================
+
+        await _context.SaveChangesAsync();
+
+        // =========================================================
+        // SuperAdmin Role
         // =========================================================
 
         var role =
             await _roleManager
                 .FindByNameAsync(
-                    SuperAdminRoleName);
+                    SuperAdminKeys.Role);
 
         if (role is null)
             return;
 
         // =========================================================
-        // Get Users With Super Admin Role
+        // Active Groups Only
+        // (provider restore above already un-deletes soft-deleted
+        // groups in this same startup cycle, so restored groups are
+        // linked here without a second seed run)
         // =========================================================
 
-        var userIds =
-            await _context.UserRoles
-                .Where(
-                    x =>
-                        x.RoleId ==
-                        role.Id)
-                .Select(
-                    x =>
-                        x.UserId)
+        var groups =
+            await _context.PermissionGroups
+                .Where(x => !x.IsDeleted)
                 .ToListAsync();
 
-        // =========================================================
-        // Assign Group
-        // =========================================================
-
-        foreach (var userId in userIds)
+        foreach (var group in groups)
         {
-            // -----------------------------------------------------
+            // =========================================================
+            // Protected Groups Excluded (SuperAdminKeys is the single
+            // spelling of the protected keys)
+            // =========================================================
+
+            if (SuperAdminKeys.IsProtectedGroupKey(group.Key))
+                continue;
+
+            // =========================================================
             // Database Check
-            // -----------------------------------------------------
+            // =========================================================
 
             var existsInDatabase =
-                await _context
-                    .UserPermissionAssignments
+                await _context.RolePermissionGroups
                     .AnyAsync(
                         x =>
-                            x.UserId == userId &&
+                            x.RoleId == role.Id &&
                             x.PermissionGroupId ==
                                 group.Id);
 
             if (existsInDatabase)
                 continue;
 
-            // -----------------------------------------------------
+            // =========================================================
             // Change Tracker Check
-            // -----------------------------------------------------
+            // =========================================================
 
             var existsInTracker =
                 _context.ChangeTracker
-                    .Entries<UserPermissionAssignment>()
+                    .Entries<RolePermissionGroup>()
                     .Any(
                         x =>
-                            x.Entity.UserId == userId &&
+                            x.Entity.RoleId == role.Id &&
                             x.Entity.PermissionGroupId ==
                                 group.Id &&
                             x.State !=
@@ -636,18 +810,98 @@ public class PermissionSeeder
             if (existsInTracker)
                 continue;
 
-            // -----------------------------------------------------
-            // Add Assignment
-            // -----------------------------------------------------
+            // =========================================================
+            // Add Link (existing links are never removed)
+            // =========================================================
 
-            await _context.UserPermissionAssignments
+            await _context.RolePermissionGroups
                 .AddAsync(
-                    new UserPermissionAssignment
+                    new RolePermissionGroup
                     {
-                        UserId = userId,
-                        PermissionGroupId =
-                            group.Id
+                        RoleId = role.Id,
+                        PermissionGroupId = group.Id
                     });
         }
+    }
+
+    // =========================================================
+    // Admin Bootstrap: Assign ManagePromoters Carrier Group
+    // (existing admin@microerp.com only; never creates a user)
+    // =========================================================
+
+    private async Task EnsureAdminPromotionManagersAssignmentAsync()
+    {
+        // =========================================================
+        // Locate Existing Admin (No Creation)
+        // =========================================================
+
+        var admin =
+            await _context.Users
+                .FirstOrDefaultAsync(
+                    x =>
+                        x.Email ==
+                        AdminBootstrapEmail);
+
+        if (admin is null)
+            return;
+
+        // =========================================================
+        // Locate Carrier Group
+        // =========================================================
+
+        var group =
+            await _context.PermissionGroups
+                .FirstOrDefaultAsync(
+                    x =>
+                        x.Key ==
+                        SuperAdminKeys.PromotionManagersGroup);
+
+        if (group is null)
+            return;
+
+        // =========================================================
+        // Database Check
+        // =========================================================
+
+        var existsInDatabase =
+            await _context.UserPermissionAssignments
+                .AnyAsync(
+                    x =>
+                        x.UserId == admin.Id &&
+                        x.PermissionGroupId ==
+                            group.Id);
+
+        if (existsInDatabase)
+            return;
+
+        // =========================================================
+        // Change Tracker Check
+        // =========================================================
+
+        var existsInTracker =
+            _context.ChangeTracker
+                .Entries<UserPermissionAssignment>()
+                .Any(
+                    x =>
+                        x.Entity.UserId == admin.Id &&
+                        x.Entity.PermissionGroupId ==
+                            group.Id &&
+                        x.State !=
+                            EntityState.Deleted);
+
+        if (existsInTracker)
+            return;
+
+        // =========================================================
+        // Add Assignment
+        // =========================================================
+
+        await _context.UserPermissionAssignments
+            .AddAsync(
+                new UserPermissionAssignment
+                {
+                    UserId = admin.Id,
+                    PermissionGroupId = group.Id
+                });
     }
 }

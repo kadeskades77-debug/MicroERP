@@ -11,6 +11,7 @@ namespace MicroERP.Application.Authorization.Permissions
         public static class Ticket
         {
             public const string View = "Ticket.View";
+            public const string ViewAll = "Ticket.ViewAll";
             public const string Create = "Ticket.Create";
             public const string Update = "Ticket.Update";
             public const string Delete = "Ticket.Delete";

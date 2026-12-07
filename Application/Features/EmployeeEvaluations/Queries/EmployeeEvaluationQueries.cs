@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace MicroERP.Application.Features.EmployeeEvaluations.Queries;
 
-public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
+public partial class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
 {
     private readonly IApplicationDbContext _context;
     private readonly IEvaluationCalculationService _evaluationCalculationService;
@@ -35,6 +35,20 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
             EmployeeEvaluationFilterDto filter,
             CancellationToken ct = default)
     {
+        // Rejects out-of-range status values (model binding accepts
+        // any numeric enum value) before they silently match zero
+        // rows - same guard as the four report/export contracts.
+        var statusValidation =
+            ValidateStatusFilter(
+                filter.Status);
+
+        if (!statusValidation.Success)
+        {
+            return Result<PagedResult<EmployeeEvaluationListDto>>
+                .Failure(
+                    statusValidation.Message);
+        }
+
         var query =
             ApplyFilters(
                 BuildQuery(),
@@ -200,6 +214,25 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
         }
 
         // =========================================================
+        // Closed Period Scope Guard
+        // =========================================================
+
+        var scopeError =
+            await EnsureReportScopeIsClosedAsync(
+                year,
+                EvaluationReportPeriod.Monthly,
+                filter.Month,
+                null,
+                null,
+                ct);
+
+        if (scopeError != null)
+        {
+            return Result<EmployeeMonthlyEvaluationExcelResultDto>
+                .Failure(scopeError);
+        }
+
+        // =========================================================
         // Get Evaluation
         // =========================================================
 
@@ -262,21 +295,8 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
         // =========================================================
 
         var items =
-            evaluation.Items
-                .OrderBy(x => x.Criterion.SortOrder)
-                .Select(x =>
-                    new EmployeeMonthlyEvaluationExcelDto
-                    {
-                        CriterionName =
-                            x.Criterion.Name,
-
-                        Score =
-                            x.Score,
-
-                        Notes =
-                            x.Notes
-                    })
-                .ToList();
+            BuildMonthlyEvaluationItems(
+                evaluation);
 
         // =========================================================
         // Result
@@ -443,6 +463,9 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
                     DepartmentName =
                         x.Employee.Department.NameEn,
 
+                    DepartmentNameAr =
+                        x.Employee.Department.NameAr,
+
                     Year =
                         x.Period.StartDate.Year,
 
@@ -501,6 +524,12 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
                                 DepartmentName =
                                     x.DepartmentName,
 
+                                DepartmentNameEn =
+                                    x.DepartmentName,
+
+                                DepartmentNameAr =
+                                    x.DepartmentNameAr,
+
                                 Year =
                                     x.Year,
 
@@ -533,11 +562,12 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
 
         var grouped =
             result
-                .GroupBy(x => new
-                {
-                    x.DepartmentId,
-                    x.DepartmentName
-                });
+            .GroupBy(x => new
+            {
+                x.DepartmentId,
+                x.DepartmentName,
+                x.DepartmentNameAr
+            });
 
         var departmentResults =
             new List<EmployeeEvaluationRankingDto>();
@@ -574,6 +604,12 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
 
                         DepartmentName =
                             item.DepartmentName,
+
+                        DepartmentNameEn =
+                            item.DepartmentName,
+
+                        DepartmentNameAr =
+                            item.DepartmentNameAr,
 
                         Year =
                             item.Year,
@@ -749,13 +785,48 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
                 filter.Year,
                 filter.Period,
                 filter.Month,
-                filter.Quarter);
+                filter.Quarter,
+                filter.HalfYear);
 
         if (!validation.Success)
         {
             return Result<List<EmployeeEvaluationExcelDto>>
                 .Failure(
                     validation.Message);
+        }
+
+        // =========================================================
+        // Validate Status
+        // =========================================================
+
+        var statusValidation =
+            ValidateStatusFilter(
+                filter.Status);
+
+        if (!statusValidation.Success)
+        {
+            return Result<List<EmployeeEvaluationExcelDto>>
+                .Failure(
+                    statusValidation.Message);
+        }
+
+        // =========================================================
+        // Closed Period Scope Guard
+        // =========================================================
+
+        var scopeError =
+            await EnsureReportScopeIsClosedAsync(
+                filter.Year,
+                filter.Period,
+                filter.Month,
+                filter.Quarter,
+                filter.HalfYear,
+                ct);
+
+        if (scopeError != null)
+        {
+            return Result<List<EmployeeEvaluationExcelDto>>
+                .Failure(scopeError);
         }
 
         // =========================================================
@@ -809,7 +880,8 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
                 evaluations,
                 filter.Period,
                 filter.Month,
-                filter.Quarter);
+                filter.Quarter,
+                filter.HalfYear);
 
         // =========================================================
         // No Data
@@ -874,13 +946,22 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
         }
 
         // =========================================================
+        // Resolve Year
+        // =========================================================
+
+        var year =
+            filter.Year ??
+            DateTime.Today.Year;
+
+        // =========================================================
         // Validate Period
         // =========================================================
 
         var validation =
             ValidatePeriodFilter(
-                filter.Year,
+                year,
                 filter.Period,
+                filter.Month,
                 filter.Quarter,
                 filter.HalfYear);
 
@@ -892,12 +973,23 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
         }
 
         // =========================================================
-        // Resolve Year
+        // Closed Period Scope Guard
         // =========================================================
 
-        var year =
-            filter.Year ??
-            DateTime.Today.Year;
+        var scopeError =
+            await EnsureReportScopeIsClosedAsync(
+                year,
+                filter.Period,
+                filter.Month,
+                filter.Quarter,
+                filter.HalfYear,
+                ct);
+
+        if (scopeError != null)
+        {
+            return Result<EmployeeEvaluationHistoryExcelResultDto>
+                .Failure(scopeError);
+        }
 
         // =========================================================
         // Employee
@@ -951,6 +1043,7 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
             FilterByReportPeriod(
                 evaluations,
                 filter.Period,
+                filter.Month,
                 filter.Quarter,
                 filter.HalfYear);
 
@@ -972,7 +1065,8 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
         var rows =
             BuildEmployeeHistoryRows(
                 evaluations,
-                filter.Period);
+                filter.Period,
+                year);
 
         if (rows.Count == 0)
         {
@@ -1006,6 +1100,7 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
                     BuildPeriodLabel(
                         year,
                         filter.Period,
+                        filter.Month,
                         filter.Quarter,
                         filter.HalfYear),
 
@@ -1055,13 +1150,40 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
                 filter.Year,
                 filter.Period,
                 filter.Month,
-                filter.Quarter);
+                filter.Quarter,
+                filter.HalfYear);
 
         if (!validation.Success)
         {
             return Result<DepartmentEvaluationExcelResultDto>
                 .Failure(
                     validation.Message);
+        }
+
+        var statusValidation =
+            ValidateStatusFilter(
+                filter.Status);
+
+        if (!statusValidation.Success)
+        {
+            return Result<DepartmentEvaluationExcelResultDto>
+                .Failure(
+                    statusValidation.Message);
+        }
+
+        var scopeError =
+            await EnsureReportScopeIsClosedAsync(
+                filter.Year,
+                filter.Period,
+                filter.Month,
+                filter.Quarter,
+                filter.HalfYear,
+                ct);
+
+        if (scopeError != null)
+        {
+            return Result<DepartmentEvaluationExcelResultDto>
+                .Failure(scopeError);
         }
 
         var department =
@@ -1101,7 +1223,8 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
                 evaluations,
                 filter.Period,
                 filter.Month,
-                filter.Quarter);
+                filter.Quarter,
+                filter.HalfYear);
 
         var employees =
             BuildDepartmentEmployeeRows(
@@ -1137,7 +1260,8 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
                         filter.Year,
                         filter.Period,
                         filter.Month,
-                        filter.Quarter),
+                        filter.Quarter,
+                        filter.HalfYear),
 
                 PeriodType =
                     filter.Period,
@@ -1359,6 +1483,11 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
 
     // =========================================================
     // Build Base Query For Reports
+    // (no status scope here: the report/export status contract is
+    //  applied by ApplyStatusFilter - explicit selection covers all
+    //  five statuses, no selection keeps the default Submitted or
+    //  Approved scope - and by the explicit Approved filter of the
+    //  History report/export)
     // =========================================================
 
     private IQueryable<EmployeeEvaluationQueryModel>
@@ -1367,12 +1496,6 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
         return
             _context.EmployeeEvaluations
                 .AsNoTracking()
-                .Where(x =>
-                    x.Status ==
-                        EmployeeEvaluationStatus.Submitted
-                    ||
-                    x.Status ==
-                        EmployeeEvaluationStatus.Approved)
                 .Select(x =>
                     new EmployeeEvaluationQueryModel
                     {
@@ -1442,8 +1565,24 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
             IQueryable<EmployeeEvaluationQueryModel> query,
             EmployeeEvaluationStatus? status)
     {
+        // =========================================================
+        // No status selected -> default report scope of Submitted
+        // or Approved (preserves the historical report/export
+        // scope and matches the ranking/statistics "evaluated"
+        // semantics). An explicit selection is honored for all
+        // five defined statuses; undefined values are rejected by
+        // ValidateStatusFilter before this filter runs.
+        // =========================================================
+
         if (!status.HasValue)
-            return query;
+        {
+            return query.Where(x =>
+                x.Status ==
+                    EmployeeEvaluationStatus.Submitted
+                ||
+                x.Status ==
+                    EmployeeEvaluationStatus.Approved);
+        }
 
         return query.Where(x =>
             x.Status ==
@@ -1460,7 +1599,8 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
             List<EmployeeEvaluationQueryModel> source,
             EvaluationReportPeriod period,
             int? month,
-            int? quarter)
+            int? quarter,
+            int? halfYear = null)
     {
         return period switch
         {
@@ -1475,7 +1615,9 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
                     quarter),
 
             EvaluationReportPeriod.HalfYearly =>
-                source,
+                FilterHalfYearly(
+                    source,
+                    halfYear),
 
             EvaluationReportPeriod.Yearly =>
                 source,
@@ -1483,6 +1625,28 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
             _ =>
                 new List<EmployeeEvaluationQueryModel>()
         };
+    }
+
+
+    private static List<EmployeeEvaluationQueryModel>
+        FilterHalfYearly(
+            List<EmployeeEvaluationQueryModel> source,
+            int? halfYear)
+    {
+        if (!halfYear.HasValue)
+            return source;
+
+        var startMonth =
+            halfYear.Value == 1 ? 1 : 7;
+
+        var endMonth =
+            startMonth + 5;
+
+        return source
+            .Where(x =>
+                x.Month >= startMonth &&
+                x.Month <= endMonth)
+            .ToList();
     }
 
 
@@ -1525,13 +1689,15 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
 
 
     // =========================================================
-    // Excel Row Builders
+    // Shared Report Row Builders
+    // (single source of truth used by both the paged screen
+    //  queries and the Excel export row builders)
     // =========================================================
 
-    private List<EmployeeEvaluationExcelDto>
-    BuildEmployeeExcelRows(
-        List<EmployeeEvaluationQueryModel> evaluations,
-        EvaluationReportPeriod period)
+    private List<AllEmployeeReportRowModel>
+        BuildAllEmployeeReportRows(
+            List<EmployeeEvaluationQueryModel> evaluations,
+            EvaluationReportPeriod period)
     {
         return evaluations
             .GroupBy(x => x.EmployeeId)
@@ -1543,9 +1709,11 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
                 var first =
                     group.First();
 
-                return new EmployeeEvaluationExcelDto
+                return new AllEmployeeReportRowModel
                 {
-                   
+                    EmployeeId =
+                        group.Key,
+
                     EmployeeName =
                         first.EmployeeName,
 
@@ -1566,32 +1734,44 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
                                 reportTotalScore),
 
                     Status =
-                        first.Status
+                        GetPeriodStatus(group)
                 };
             })
+            .OrderBy(x => x.EmployeeName)
             .ToList();
     }
-    private List<EmployeeEvaluationHistoryExcelDto>
-      BuildEmployeeHistoryRows(
-          List<EmployeeEvaluationQueryModel> source,
-          EvaluationReportPeriod period)
+
+
+    private List<HistoryReportRowModel>
+        BuildEmployeeHistoryReportRows(
+            List<EmployeeEvaluationQueryModel> source,
+            EvaluationReportPeriod period,
+            int year)
     {
         return source
             .GroupBy(x =>
                 GetPeriodGroupKey(
                     x,
                     period))
-            .OrderBy(x => x.Key)
-            .Select(g =>
+            .OrderBy(group => group.Key)
+            .Select(group =>
             {
                 var score =
-                    CalculatePeriodScore(g);
+                    CalculatePeriodScore(group);
 
-                return new EmployeeEvaluationHistoryExcelDto
+                return new HistoryReportRowModel
                 {
+                    Year =
+                        year,
+
+                    Month =
+                        GetGroupStartMonth(
+                            group.Key,
+                            period),
+
                     PeriodLabel =
                         BuildGroupedPeriodLabel(
-                            g,
+                            group,
                             period),
 
                     TotalScore =
@@ -1599,14 +1779,16 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
 
                     FinalRate =
                         _evaluationCalculationService
-                            .CalculateFinalRate(score)
+                            .CalculateFinalRate(
+                                score)
                 };
             })
             .ToList();
     }
 
-    private List<DepartmentEmployeeEvaluationExcelDto>
-        BuildDepartmentEmployeeRows(
+
+    private List<DepartmentReportRowModel>
+        BuildDepartmentReportRows(
             List<EmployeeEvaluationQueryModel> source,
             EvaluationReportPeriod period)
     {
@@ -1616,31 +1798,147 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
                 x.EmployeeId,
                 x.EmployeeName
             })
-            .Select(g =>
+            .Select(group =>
             {
                 var score =
                     CalculatePeriodScore(
-                        g);
+                        group);
 
-
-                return new DepartmentEmployeeEvaluationExcelDto
+                return new DepartmentReportRowModel
                 {
+                    EmployeeId =
+                        group.Key.EmployeeId,
+
                     EmployeeName =
-                        g.Key.EmployeeName,
+                        group.Key.EmployeeName,
 
                     TotalScore =
                         score,
 
                     FinalRate =
                         _evaluationCalculationService
-                            .CalculateFinalRate(score),
+                            .CalculateFinalRate(
+                                score),
 
                     Status =
-                        GetPeriodStatus(g)
+                        GetPeriodStatus(group)
                 };
             })
             .OrderByDescending(x => x.TotalScore)
             .ThenBy(x => x.EmployeeName)
+            .ToList();
+    }
+
+
+    private static List<EmployeeMonthlyEvaluationExcelDto>
+        BuildMonthlyEvaluationItems(
+            EmployeeEvaluation evaluation)
+    {
+        return evaluation.Items
+            .OrderBy(x => x.Criterion.SortOrder)
+            .Select(x =>
+                new EmployeeMonthlyEvaluationExcelDto
+                {
+                    CriterionName =
+                        x.Criterion.Name,
+
+                    Score =
+                        x.Score,
+
+                    Notes =
+                        x.Notes
+                })
+            .ToList();
+    }
+
+
+    // =========================================================
+    // Excel Row Builders
+    // (map the shared rows into the Excel DTOs)
+    // =========================================================
+
+    private List<EmployeeEvaluationExcelDto>
+    BuildEmployeeExcelRows(
+        List<EmployeeEvaluationQueryModel> evaluations,
+        EvaluationReportPeriod period)
+    {
+        return BuildAllEmployeeReportRows(
+                evaluations,
+                period)
+            .Select(row =>
+                new EmployeeEvaluationExcelDto
+                {
+                    EmployeeName =
+                        row.EmployeeName,
+
+                    DepartmentName =
+                        row.DepartmentName,
+
+                    PeriodLabel =
+                        row.PeriodLabel,
+
+                    TotalScore =
+                        row.TotalScore,
+
+                    FinalRate =
+                        row.FinalRate,
+
+                    Status =
+                        row.Status
+                })
+            .ToList();
+    }
+
+
+    private List<EmployeeEvaluationHistoryExcelDto>
+      BuildEmployeeHistoryRows(
+          List<EmployeeEvaluationQueryModel> source,
+          EvaluationReportPeriod period,
+          int year)
+    {
+        return BuildEmployeeHistoryReportRows(
+                source,
+                period,
+                year)
+            .Select(row =>
+                new EmployeeEvaluationHistoryExcelDto
+                {
+                    PeriodLabel =
+                        row.PeriodLabel,
+
+                    TotalScore =
+                        row.TotalScore,
+
+                    FinalRate =
+                        row.FinalRate
+                })
+            .ToList();
+    }
+
+
+    private List<DepartmentEmployeeEvaluationExcelDto>
+        BuildDepartmentEmployeeRows(
+            List<EmployeeEvaluationQueryModel> source,
+            EvaluationReportPeriod period)
+    {
+        return BuildDepartmentReportRows(
+                source,
+                period)
+            .Select(row =>
+                new DepartmentEmployeeEvaluationExcelDto
+                {
+                    EmployeeName =
+                        row.EmployeeName,
+
+                    TotalScore =
+                        row.TotalScore,
+
+                    FinalRate =
+                        row.FinalRate,
+
+                    Status =
+                        row.Status
+                })
             .ToList();
     }
 
@@ -1658,6 +1956,16 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
     }
 
 
+    // =========================================================
+    // Period row status
+    // A report row groups one employee's evaluations inside the
+    // filtered scope. Under the default scope the group can only
+    // contain Submitted/Approved rows (Approved wins - unchanged
+    // behaviour); under an explicit status filter every row of the
+    // group carries the selected status, so the row must surface
+    // that status instead of falling back to Submitted.
+    // =========================================================
+
     private static EmployeeEvaluationStatus
         GetPeriodStatus(
             IEnumerable<EmployeeEvaluationQueryModel> source)
@@ -1669,7 +1977,28 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
             return EmployeeEvaluationStatus.Approved;
         }
 
-        return EmployeeEvaluationStatus.Submitted;
+        if (source.Any(x =>
+                x.Status ==
+                EmployeeEvaluationStatus.Rejected))
+        {
+            return EmployeeEvaluationStatus.Rejected;
+        }
+
+        if (source.Any(x =>
+                x.Status ==
+                EmployeeEvaluationStatus.Submitted))
+        {
+            return EmployeeEvaluationStatus.Submitted;
+        }
+
+        if (source.Any(x =>
+                x.Status ==
+                EmployeeEvaluationStatus.InProgress))
+        {
+            return EmployeeEvaluationStatus.InProgress;
+        }
+
+        return EmployeeEvaluationStatus.Draft;
     }
 
 
@@ -1712,7 +2041,8 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
         int year,
         EvaluationReportPeriod period,
         int? month,
-        int? quarter)
+        int? quarter,
+        int? halfYear = null)
     {
         return period switch
         {
@@ -1727,7 +2057,9 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
                     : year.ToString(),
 
             EvaluationReportPeriod.HalfYearly =>
-                year.ToString(),
+                halfYear.HasValue
+                    ? $"H{halfYear.Value} {year}"
+                    : year.ToString(),
 
             EvaluationReportPeriod.Yearly =>
                 year.ToString(),
@@ -1847,11 +2179,36 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
 
 
     private static Result<bool>
+        ValidateStatusFilter(
+            EmployeeEvaluationStatus? status)
+    {
+        // =========================================================
+        // Model binding accepts any numeric value for an enum, so
+        // an out-of-range status (e.g. 99) must be rejected here
+        // instead of silently matching zero rows.
+        // =========================================================
+
+        if (status.HasValue &&
+            !Enum.IsDefined(
+                typeof(EmployeeEvaluationStatus),
+                status.Value))
+        {
+            return Result<bool>.Failure(
+                "Invalid evaluation status value.");
+        }
+
+        return Result<bool>
+            .Succeeded(true);
+    }
+
+
+    private static Result<bool>
       ValidatePeriodFilter(
           int year,
           EvaluationReportPeriod period,
           int? month,
-          int? quarter)
+          int? quarter,
+          int? halfYear = null)
     {
         // =========================================================
         // Year
@@ -1913,6 +2270,25 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
         }
 
         // =========================================================
+        // Half Year
+        // =========================================================
+
+        if (halfYear.HasValue &&
+            (halfYear.Value < 1 ||
+             halfYear.Value > 2))
+        {
+            return Result<bool>.Failure(
+                "Half-year must be either 1 or 2.");
+        }
+
+        if (halfYear.HasValue &&
+            period != EvaluationReportPeriod.HalfYearly)
+        {
+            return Result<bool>.Failure(
+                "Half-year can only be used with half-yearly reports.");
+        }
+
+        // =========================================================
         // Monthly
         // =========================================================
 
@@ -1958,6 +2334,12 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
 
         if (period == EvaluationReportPeriod.HalfYearly)
         {
+            if (!halfYear.HasValue)
+            {
+                return Result<bool>.Failure(
+                    "Half-year is required for half-yearly reports.");
+            }
+
             if (month.HasValue)
             {
                 return Result<bool>.Failure(
@@ -1988,6 +2370,12 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
             {
                 return Result<bool>.Failure(
                     "Quarter cannot be used with yearly reports.");
+            }
+
+            if (halfYear.HasValue)
+            {
+                return Result<bool>.Failure(
+                    "Half-year cannot be used with yearly reports.");
             }
         }
 
@@ -2287,6 +2675,58 @@ public class EmployeeEvaluationQueries : IEmployeeEvaluationQueries
         public string EmployeeName { get; set; } = null!;
 
         public string DepartmentName { get; set; } = null!;
+    }
+
+
+    // =========================================================
+    // Shared Report Row Models
+    // (built once per report type, mapped into the screen DTO
+    //  and the Excel DTO by the callers)
+    // =========================================================
+
+    private sealed class AllEmployeeReportRowModel
+    {
+        public int EmployeeId { get; set; }
+
+        public string EmployeeName { get; set; } = null!;
+
+        public string DepartmentName { get; set; } = null!;
+
+        public string PeriodLabel { get; set; } = null!;
+
+        public decimal TotalScore { get; set; }
+
+        public FinalRate FinalRate { get; set; }
+
+        public EmployeeEvaluationStatus Status { get; set; }
+    }
+
+
+    private sealed class HistoryReportRowModel
+    {
+        public int Year { get; set; }
+
+        public int Month { get; set; }
+
+        public string PeriodLabel { get; set; } = null!;
+
+        public decimal TotalScore { get; set; }
+
+        public FinalRate FinalRate { get; set; }
+    }
+
+
+    private sealed class DepartmentReportRowModel
+    {
+        public int EmployeeId { get; set; }
+
+        public string EmployeeName { get; set; } = null!;
+
+        public decimal TotalScore { get; set; }
+
+        public FinalRate FinalRate { get; set; }
+
+        public EmployeeEvaluationStatus Status { get; set; }
     }
 
 

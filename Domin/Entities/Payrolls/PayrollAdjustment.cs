@@ -1,4 +1,5 @@
 ﻿using MicroERP.Domin.Common;
+using MicroERP.Domin.Entities.EmployeeAttendance;
 using MicroERP.Domin.Entities.Employees;
 using MicroERP.Domin.Entities.Payrolls;
 using MicroERP.Domin.Enums;
@@ -33,4 +34,18 @@ public class PayrollAdjustment : BaseEntity
 
 
     public bool IsApplied { get; set; }
+
+
+    // =========================================================
+    // Overtime linkage (P3-B)
+    // =========================================================
+    //
+    // Optional durable link to the approved EmployeeOvertime this
+    // adjustment carries into a later payroll period. Unique filtered
+    // index on the database guarantees one adjustment per overtime.
+    //
+
+    public int? SourceOvertimeId { get; set; }
+
+    public EmployeeOvertime? SourceOvertime { get; set; }
 }

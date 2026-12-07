@@ -1,6 +1,9 @@
+using FluentValidation;
 using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.Audit.Interfaces;
+using MicroERP.Application.Features.Notifications.DTOs;
+using MicroERP.Application.Features.Notifications.Interfaces;
 using MicroERP.Application.Features.Ticketing.DTOs;
 using MicroERP.Application.Features.Ticketing.Interfaces;
 using MicroERP.Application.Features.Ticketing.Mappings;
@@ -17,15 +20,105 @@ public class TicketCommentService : ITicketCommentService
     private readonly IApplicationDbContext _context;
     private readonly IAuditService _auditService;
     private readonly ICurrentUserService _currentUser;
+    private readonly INotificationService _notificationService;
+    private readonly INotificationRecipientResolver _notificationRecipientResolver;
+    private readonly ITicketVisibilityService _visibilityService;
+    private readonly IValidator<AddTicketCommentDto> _addCommentValidator;
+    private readonly IValidator<UpdateTicketCommentDto> _updateCommentValidator;
 
     public TicketCommentService(
         IApplicationDbContext context,
         IAuditService auditService,
-        ICurrentUserService currentUser)
+        ICurrentUserService currentUser,
+        INotificationService notificationService,
+        INotificationRecipientResolver notificationRecipientResolver,
+        ITicketVisibilityService visibilityService,
+        IValidator<AddTicketCommentDto> addCommentValidator,
+        IValidator<UpdateTicketCommentDto> updateCommentValidator)
     {
         _context = context;
         _auditService = auditService;
         _currentUser = currentUser;
+        _notificationService = notificationService;
+        _notificationRecipientResolver = notificationRecipientResolver;
+        _visibilityService = visibilityService;
+        _addCommentValidator = addCommentValidator;
+        _updateCommentValidator = updateCommentValidator;
+    }
+
+    // =========================================================
+    // Notifications
+    // =========================================================
+
+    private async Task NotifyTicketCommentAsync(
+        Ticket ticket,
+        string comment,
+        CancellationToken ct)
+    {
+        try
+        {
+            var recipients =
+                new HashSet<string>(StringComparer.Ordinal);
+
+            var assigneeUserId =
+                await _notificationRecipientResolver.ResolveTicketRecipientAsync(
+                    ticket.AssignedToEmployeeId,
+                    ticket.AssignedDepartmentId,
+                    ct);
+
+            if (!string.IsNullOrWhiteSpace(assigneeUserId))
+            {
+                recipients.Add(assigneeUserId);
+            }
+
+            if (!string.IsNullOrWhiteSpace(ticket.CreatedBy))
+            {
+                recipients.Add(ticket.CreatedBy);
+            }
+
+            var actorUserId = _currentUser.UserId;
+
+            if (!string.IsNullOrWhiteSpace(actorUserId))
+            {
+                recipients.Remove(actorUserId);
+            }
+
+            var message =
+                $"A new comment was added to ticket {ticket.TicketNumber}: {comment}";
+
+            if (message.Length > 2000)
+            {
+                message = message[..1997] + "...";
+            }
+
+            foreach (var recipientUserId in recipients)
+            {
+                try
+                {
+                    await _notificationService.CreateAsync(
+                        new CreateNotificationDto
+                        {
+                            RecipientUserId = recipientUserId,
+                            Title = "New Comment on Ticket",
+                            Message = message,
+                            Type = NotificationType.Info,
+                            Priority = NotificationPriority.Normal,
+                            Module = "Ticket",
+                            EntityType = "Ticket",
+                            EntityId = ticket.Id
+                        },
+                        ct);
+                }
+                catch
+                {
+                    // Notification failure must not affect the ticket operation.
+                }
+            }
+        }
+        catch
+        {
+            // Notification failure must not affect the ticket operation.
+        }
     }
 
 
@@ -46,6 +139,17 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
         {
             return Result<TicketCommentDto>.Failure(
                 "Request is required.");
+        }
+
+        var createValidation =
+            await _addCommentValidator.ValidateAsync(dto, ct);
+
+        if (!createValidation.IsValid)
+        {
+            return Result<TicketCommentDto>.Failure(
+                string.Join(
+                    Environment.NewLine,
+                    createValidation.Errors.Select(x => x.ErrorMessage)));
         }
 
         if (dto.TicketId <= 0)
@@ -118,6 +222,16 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
         }
 
         // =====================================================
+        // Record-Level Visibility (D-11)
+        // =====================================================
+
+        if (!await _visibilityService.CanViewAsync(ticket, ct))
+        {
+            return Result<TicketCommentDto>.Failure(
+                "Ticket not found.");
+        }
+
+        // =====================================================
         // Closed Ticket
         // =====================================================
 
@@ -162,6 +276,16 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
         // Create History
         // =====================================================
 
+        // TicketHistory.NewValue is limited to 2000 characters at the
+        // persistence layer, while a comment may be up to 5000 characters.
+        // The full comment is preserved in TicketComment.Comment; history
+        // stores a bounded representation (same pattern as notification
+        // messages above).
+        var historyNewValue =
+            commentText.Length > 2000
+                ? commentText[..1997] + "..."
+                : commentText;
+
         var history =
             new TicketHistory
             {
@@ -175,7 +299,7 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
                     null,
 
                 NewValue =
-                    commentText,
+                    historyNewValue,
 
                 Notes =
                     null
@@ -192,10 +316,19 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
         await _context.SaveChangesAsync(ct);
 
         // =====================================================
+        // Notification - T5 Ticket Comment Added
+        // =====================================================
+
+        await NotifyTicketCommentAsync(
+            ticket,
+            commentText,
+            ct);
+
+        // =====================================================
         // Audit
         // =====================================================
 
-        await _auditService.LogAsync(
+        await TryLogAuditAsync(
             AuditActions.Create,
             nameof(TicketComment),
             comment.Id.ToString(),
@@ -205,7 +338,8 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
                 comment.TicketId,
                 comment.EmployeeId,
                 comment.Comment
-            });
+            },
+            ct);
 
         // =====================================================
         // Result
@@ -244,6 +378,17 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
         {
             return Result<TicketCommentDto>.Failure(
                 "Request is required.");
+        }
+
+        var updateValidation =
+            await _updateCommentValidator.ValidateAsync(dto, ct);
+
+        if (!updateValidation.IsValid)
+        {
+            return Result<TicketCommentDto>.Failure(
+                string.Join(
+                    Environment.NewLine,
+                    updateValidation.Errors.Select(x => x.ErrorMessage)));
         }
 
         if (dto.Comment is null)
@@ -303,6 +448,28 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
         }
 
         // =====================================================
+        // Record-Level Visibility (D-11 / L1)
+        // =====================================================
+        // Checked before the ownership rule so a caller cannot
+        // distinguish "comment exists on an invisible ticket" from
+        // "comment does not exist": both return the same not-found
+        // response.
+
+        var parentTicket =
+            await _context.Tickets
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    x => x.Id == comment.TicketId,
+                    ct);
+
+        if (parentTicket is null ||
+            !await _visibilityService.CanViewAsync(parentTicket, ct))
+        {
+            return Result<TicketCommentDto>.Failure(
+                "Comment not found.");
+        }
+
+        // =====================================================
         // Ownership
         // =====================================================
 
@@ -316,18 +483,7 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
         // Get Ticket
         // =====================================================
 
-        var ticket =
-            await _context.Tickets
-                .AsNoTracking()
-                .FirstOrDefaultAsync(
-                    x => x.Id == comment.TicketId,
-                    ct);
-
-        if (ticket is null)
-        {
-            return Result<TicketCommentDto>.Failure(
-                "Ticket not found.");
-        }
+        var ticket = parentTicket;
 
         // =====================================================
         // Closed or Cancelled Ticket
@@ -398,7 +554,7 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
         // Audit
         // =====================================================
 
-        await _auditService.LogAsync(
+        await TryLogAuditAsync(
             AuditActions.Update,
             nameof(TicketComment),
             comment.Id.ToString(),
@@ -408,7 +564,8 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
                 comment.TicketId,
                 comment.EmployeeId,
                 comment.Comment
-            });
+            },
+            ct);
 
         // =====================================================
         // Result
@@ -489,6 +646,28 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
         }
 
         // =====================================================
+        // Record-Level Visibility (D-11 / L1)
+        // =====================================================
+        // Checked before the ownership rule so a caller cannot
+        // distinguish "comment exists on an invisible ticket" from
+        // "comment does not exist": both return the same not-found
+        // response.
+
+        var ticket =
+            await _context.Tickets
+                .AsNoTracking()
+                .FirstOrDefaultAsync(
+                    x => x.Id == comment.TicketId,
+                    ct);
+
+        if (ticket is null ||
+            !await _visibilityService.CanViewAsync(comment.TicketId, ct))
+        {
+            return Result.Failure(
+                "Comment not found.");
+        }
+
+        // =====================================================
         // Ownership
         // =====================================================
 
@@ -499,29 +678,16 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
         }
 
         // =====================================================
-        // Get Ticket Status
+        // Ticket Status
         // =====================================================
 
-        var ticketStatus =
-            await _context.Tickets
-                .AsNoTracking()
-                .Where(x => x.Id == comment.TicketId)
-                .Select(x => (TicketStatus?)x.Status)
-                .FirstOrDefaultAsync(ct);
-
-        if (ticketStatus is null)
-        {
-            return Result.Failure(
-                "Ticket not found.");
-        }
-
-        if (ticketStatus.Value == TicketStatus.Closed)
+        if (ticket.Status == TicketStatus.Closed)
         {
             return Result.Failure(
                 "Comments on closed tickets cannot be deleted.");
         }
 
-        if (ticketStatus.Value == TicketStatus.Cancelled)
+        if (ticket.Status == TicketStatus.Cancelled)
         {
             return Result.Failure(
                 "Comments on cancelled tickets cannot be deleted.");
@@ -553,7 +719,7 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
         // Audit
         // =====================================================
 
-        await _auditService.LogAsync(
+        await TryLogAuditAsync(
             AuditActions.Delete,
             nameof(TicketComment),
             comment.Id.ToString(),
@@ -565,7 +731,8 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
                 comment.Comment,
                 comment.IsActive,
                 comment.IsDeleted
-            });
+            },
+            ct);
 
         // =====================================================
         // Result
@@ -614,6 +781,16 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
         }
 
         // =====================================================
+        // Record-Level Visibility (D-11)
+        // =====================================================
+
+        if (!await _visibilityService.CanViewAsync(ticketId, ct))
+        {
+            return Result<List<TicketCommentDto>>.Failure(
+                "Ticket not found.");
+        }
+
+        // =====================================================
         // Get Comments
         // =====================================================
 
@@ -639,6 +816,37 @@ public async Task<Result<TicketCommentDto>> CreateAsync(
 
         return Result<List<TicketCommentDto>>.Succeeded(
             result);
+    }
+
+    // =========================================================
+    // Audit (best effort)
+    // =========================================================
+
+    // The business operation is already committed before audit is written,
+    // so an audit write failure must not turn a successful operation into
+    // an error response (same best-effort pattern as NotifyTicketCommentAsync).
+    private async Task TryLogAuditAsync(
+        string action,
+        string entityName,
+        string? entityId = null,
+        object? oldValues = null,
+        object? newValues = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            await _auditService.LogAsync(
+                action,
+                entityName,
+                entityId,
+                oldValues,
+                newValues,
+                ct);
+        }
+        catch
+        {
+            // Audit failure must not affect the ticket operation.
+        }
     }
 
  

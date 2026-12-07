@@ -23,14 +23,16 @@ public class PermissionService : IPermissionService
     private readonly IAuthorizationManager _authorizationManager;
     private readonly IPermissionQueries _permissionQueries;
     private readonly ICurrentUserService _currentUserService;
+    private readonly ISuperAdminResolver _superAdminResolver;
     public PermissionService(
-        IApplicationDbContext context, IAuditService auditService, IAuthorizationManager authorizationManager, IPermissionQueries permissionQueries, ICurrentUserService currentUserService, UserManager<ApplicationUser> userManager)
+        IApplicationDbContext context, IAuditService auditService, IAuthorizationManager authorizationManager, IPermissionQueries permissionQueries, ICurrentUserService currentUserService, ISuperAdminResolver superAdminResolver, UserManager<ApplicationUser> userManager)
     {
         _context = context;
         _auditService = auditService;
         _authorizationManager = authorizationManager;
         _permissionQueries = permissionQueries;
         _currentUserService = currentUserService;
+        _superAdminResolver = superAdminResolver;
         _userManager = userManager;
     }
 
@@ -233,9 +235,7 @@ public class PermissionService : IPermissionService
         if (string.IsNullOrWhiteSpace(userId))
             return false;
 
-        return await _userManager.IsInRoleAsync(
-            new ApplicationUser { Id = userId },
-            SystemRoles.SuperAdmin);
+        return await _superAdminResolver.IsSuperAdminAsync(userId);
     }
 
    

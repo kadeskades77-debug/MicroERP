@@ -54,9 +54,4 @@ public interface IJobApplicationService
     Task<Result> WithdrawAsync(
         int id,
         CancellationToken cancellationToken = default);
-
-    Task<Result> ChangeStatusAsync(
-        int id,
-        ChangeStatusDto dto,
-        CancellationToken cancellationToken = default);
 }

@@ -11,6 +11,12 @@ public interface IPayrollQueries
 
 
 
+    Task<Result<List<PayrollListDto>>> GetAllAsync(
+    PayrollFilterDto filter,
+    CancellationToken cancellationToken);
+
+
+
     Task<Result<List<PayrollPeriodDto>>> GetPeriodsAsync(
         CancellationToken cancellationToken);
 
@@ -42,6 +48,15 @@ public interface IPayrollQueries
 
     //كشف راتب موظف واحد.
     Task<Result<PayslipDto>> GetPayslipAsync(int payrollId,
+    CancellationToken cancellationToken);
+
+    Task<MyPayslipDto?> GetMyPayslipAsync(
+    int employeeId,
+    int payrollId,
+    CancellationToken cancellationToken);
+
+    Task<List<MyPayslipListItemDto>> GetMyPayslipsAsync(
+    int employeeId,
     CancellationToken cancellationToken);
 
     Task<Result<PayrollValidationResultDto>> ValidatePeriodAsync(

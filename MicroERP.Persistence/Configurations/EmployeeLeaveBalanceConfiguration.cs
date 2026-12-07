@@ -19,6 +19,13 @@ public class EmployeeLeaveBalanceConfiguration
         builder.Property(x => x.LeaveType)
             .IsRequired();
 
+        // Q6 (Agent 2): optimistic concurrency on the mutable counter —
+        // every UPDATE of UsedDays now carries WHERE UsedDays = <original>,
+        // so a stale writer throws DbUpdateConcurrencyException instead of
+        // silently overwriting. No schema change; no migration required.
+        builder.Property(x => x.UsedDays)
+            .IsConcurrencyToken();
+
 
         builder.HasIndex(x => new
         {

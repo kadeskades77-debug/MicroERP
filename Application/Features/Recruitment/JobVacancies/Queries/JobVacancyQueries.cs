@@ -119,6 +119,7 @@ public class JobVacancyQueries : IJobVacancyQueries
         CancellationToken cancellationToken = default)
     {
         return await _context.JobVacancies
+            .IgnoreQueryFilters()
             .AnyAsync(
                 x => x.Code == code &&
                      (!excludeId.HasValue || x.Id != excludeId.Value),

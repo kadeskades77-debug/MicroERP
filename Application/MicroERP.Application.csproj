@@ -37,4 +37,8 @@
     <ProjectReference Include="..\Domin\MicroERP.Domin.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="MicroERP.PublicCareersTests" />
+  </ItemGroup>
+
 </Project>

@@ -52,6 +52,59 @@ public class ExcelExportService : IExcelExportService
         var currentRow = 1;
 
         // =========================================================
+        // Title (opt-in; skipped when null/whitespace so existing
+        // exports are unchanged)
+        // =========================================================
+
+        if (!string.IsNullOrWhiteSpace(
+            sheetData.Title))
+        {
+            var titleColumnCount =
+                sheetData.Headers.Count > 0
+                    ? sheetData.Headers.Count
+                    : sheetData.TopRows.Count > 0
+                        ? sheetData.TopRows[0].Count
+                        : 1;
+
+            if (titleColumnCount < 1)
+            {
+                titleColumnCount = 1;
+            }
+
+            sheet.Cell(
+                currentRow,
+                1)
+                .Value =
+                sheetData.Title;
+
+            sheet.Range(
+                currentRow,
+                1,
+                currentRow,
+                titleColumnCount)
+                .Merge();
+
+            ExcelStyles.ApplyHeaderStyle(
+                sheet.Range(
+                    currentRow,
+                    1,
+                    currentRow,
+                    titleColumnCount));
+
+            sheet.Range(
+                currentRow,
+                1,
+                currentRow,
+                titleColumnCount)
+                .Style
+                .Font
+                .FontSize = 14;
+
+            currentRow++;
+        }
+
+
+        // =========================================================
         // Top Details
         // =========================================================
 
@@ -244,6 +297,11 @@ public class ExcelExportService : IExcelExportService
                         currentRow,
                         values);
 
+                    ApplyColumnNumberFormats(
+                        sheet,
+                        currentRow,
+                        sheetData.ColumnNumberFormats);
+
                     break;
             }
 
@@ -278,6 +336,42 @@ public class ExcelExportService : IExcelExportService
 
         sheet.Columns()
             .AdjustToContents();
+    }
+
+    /// <summary>
+    /// Applies opt-in Excel number formats to a data row. A null or
+    /// empty map (the default for every existing export) is a no-op.
+    /// The format only affects how the value is displayed; the stored
+    /// numeric value is untouched.
+    /// </summary>
+    private static void ApplyColumnNumberFormats(
+        IXLWorksheet sheet,
+        int rowNumber,
+        IReadOnlyDictionary<int, string>? columnNumberFormats)
+    {
+        if (columnNumberFormats == null ||
+            columnNumberFormats.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var columnFormat in columnNumberFormats)
+        {
+            if (columnFormat.Key < 0 ||
+                string.IsNullOrWhiteSpace(columnFormat.Value))
+            {
+                continue;
+            }
+
+            sheet
+                .Cell(
+                    rowNumber,
+                    columnFormat.Key + 1)
+                .Style
+                .NumberFormat
+                .Format =
+                columnFormat.Value;
+        }
     }
 
     private static void WriteRow(

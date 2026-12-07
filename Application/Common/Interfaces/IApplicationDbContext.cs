@@ -34,9 +34,15 @@ namespace MicroERP.Application.Common.Interfaces
         DbSet<AuditLog> AuditLogs { get; }
         DbSet<EmployeeLeave> EmployeeLeaves { get; }
         DbSet<EmployeeLeaveBalance> EmployeeLeaveBalances { get; }
+        DbSet<EmployeeLeaveCarryForward> EmployeeLeaveCarryForwards { get; }
+        DbSet<EmployeeLeaveConsumptionAllocation> EmployeeLeaveConsumptionAllocations { get; }
         DbSet<LeavePolicy> LeavePolicies { get; }
         DbSet<EmployeeSpecialLeave> EmployeeSpecialLeaves { get; }
         DbSet<LeaveAttachment> LeaveAttachments { get; }
+        DbSet<EmployeeSpecialLeaveOperationSnapshot> EmployeeSpecialLeaveOperationSnapshots { get; }
+        DbSet<EmployeeSpecialLeaveSnapshotOverlap> EmployeeSpecialLeaveSnapshotOverlaps { get; }
+        DbSet<EmployeeSpecialLeaveSnapshotBalanceImpact> EmployeeSpecialLeaveSnapshotBalanceImpacts { get; }
+        DbSet<EmployeeSpecialLeaveSnapshotCancellation> EmployeeSpecialLeaveSnapshotCancellations { get; }
         DbSet<AttendanceRecord> AttendanceRecords { get; }
         DbSet<WorkSchedule> WorkSchedules { get; }
         DbSet<AttendanceDevice> AttendanceDevices { get; }
@@ -54,12 +60,14 @@ namespace MicroERP.Application.Common.Interfaces
          DbSet<PayrollItem> PayrollItems { get; }
          DbSet<PayrollAdjustment> PayrollAdjustments { get;}
          DbSet<EmployeeOvertime> EmployeeOvertimes { get; }
+         DbSet<OvertimeApprovalSelection> OvertimeApprovalSelections { get; }
         DbSet<PayrollPolicy> PayrollPolicys { get; }
         DbSet<OvertimePolicy> OvertimePolicies { get; }
         DbSet<EmployeeBankAccount> EmployeeBankAccounts { get; }
         DbSet<Position> Positions { get; }
         DbSet<EmployeeLoan> EmployeeLoans { get; }
         DbSet<EmployeeLoanInstallment> EmployeeLoanInstallments { get; }
+        DbSet<EmployeeLoanEarlyRepayment> EmployeeLoanEarlyRepayments { get; }
          DbSet<EvaluationPeriod> EvaluationPeriods { get; }
         DbSet<EvaluationTemplate> EvaluationTemplates { get; }
          DbSet<EvaluationCriterion> EvaluationCriteria { get; }
@@ -83,5 +91,10 @@ namespace MicroERP.Application.Common.Interfaces
         DatabaseFacade Database { get; }
         Task<int> SaveChangesAsync(
             CancellationToken cancellationToken = default);
+
+        // Discards all tracked-but-uncommitted entity state. Used by the
+        // authorization mutation transaction helper to re-run an action
+        // cleanly after a rollback (lock timeout / deadlock retry).
+        void ClearChangeTracker();
     }
 }

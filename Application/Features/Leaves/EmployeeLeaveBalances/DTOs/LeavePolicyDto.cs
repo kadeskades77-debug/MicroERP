@@ -10,6 +10,9 @@ public class LeavePolicyDto
     public string LeaveType { get; set; } = null!;
 
 
+    public string LeaveTypeName { get; set; } = null!;
+
+
     public decimal DaysPerMonth { get; set; }
 
 
@@ -22,5 +25,11 @@ public class LeavePolicyDto
     public int MaxNegativeDays { get; set; }
 
 
+    public int MaximumDaysPerRequest { get; set; }
+
+
     public bool RequiresBalance { get; set; }
+
+
+    public bool IsActive { get; set; }
 }

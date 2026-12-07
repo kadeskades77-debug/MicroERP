@@ -19,12 +19,14 @@ public class PayrollDetailsPdfService
 
     public async Task<byte[]> GenerateAsync(
         PayrollDetailsFilterDto filter,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        bool includeBankDetails = false)
     {
         var result =
             await _queries.GetPayrollDetailsAsync(
                 filter,
-                cancellationToken);
+                cancellationToken,
+                includeBankDetails);
 
         if (!result.Success || result.Data == null)
         {
@@ -34,6 +36,12 @@ public class PayrollDetailsPdfService
         }
 
         var data = result.Data;
+
+        if (data.Items.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "No payroll records found.");
+        }
 
         var document =
             Document.Create(container =>

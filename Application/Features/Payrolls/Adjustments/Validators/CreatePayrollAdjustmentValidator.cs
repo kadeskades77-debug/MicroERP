@@ -29,5 +29,11 @@ public class CreatePayrollAdjustmentValidator
         RuleFor(x => x.Amount)
             .GreaterThan(0)
             .WithMessage("Amount must be greater than zero.");
+
+
+        RuleFor(x => x.SourceOvertimeId)
+            .Must(x => !x.HasValue || x.Value > 0)
+            .WithMessage("Source overtime id must be a positive id.")
+            .When(x => x.SourceOvertimeId.HasValue);
     }
 }

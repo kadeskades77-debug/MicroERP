@@ -11,18 +11,26 @@ public interface IEmployeeOvertimeQueries
 
 
     Task<Result<List<EmployeeOvertimeDto>>> GetAllAsync(
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        int pageNumber = 1,
+        int pageSize = 100);
 
 
     Task<Result<List<EmployeeOvertimeDto>>> GetEmployeeHistoryAsync(
         int employeeId,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        int pageNumber = 1,
+        int pageSize = 100);
 
 
     Task<Result<List<EmployeeOvertimeDto>>> GetPendingAsync(
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        int pageNumber = 1,
+        int pageSize = 100);
 
 
     Task<Result<List<EmployeeOvertimeDto>>> GetUnpaidAsync(
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default,
+        int pageNumber = 1,
+        int pageSize = 100);
 }

@@ -19,6 +19,18 @@ public interface IEmployeeOvertimeService
     Task<Result> ApproveAsync(int id,
         CancellationToken cancellationToken = default);
 
+    Task<Result<BulkApproveOvertimeResultDto>> BulkApproveAsync(
+        BulkApproveOvertimeDto dto,
+        CancellationToken cancellationToken = default);
+
+    Task<Result<OvertimeApprovalSelectionDto>> CreateApprovalSelectionAsync(
+        CreateOvertimeApprovalSelectionDto dto,
+        CancellationToken cancellationToken = default);
+
+    Task<Result> DeleteApprovalSelectionAsync(
+        string token,
+        CancellationToken cancellationToken = default);
+
     Task<Result> RejectAsync(int id,
         string rejectionReason,
         CancellationToken cancellationToken = default);

@@ -44,6 +44,8 @@ public static class AuditActions
 
     public const string RemovePermissionGroup = nameof(RemovePermissionGroup);
 
+    public const string AutoRemovePermissionGroup = nameof(AutoRemovePermissionGroup);
+
     public const string AssignManager = nameof(AssignManager);
 
     public const string Approve = nameof(Approve);
@@ -51,4 +53,14 @@ public static class AuditActions
     public const string Reject = nameof(Reject);
 
     public const string Cancel = nameof(Cancel);
+
+    public const string Run = nameof(Run);
+
+    public const string Recalculate = nameof(Recalculate);
+
+    public const string Promote = nameof(Promote);
+
+    public const string Read = nameof(Read);
+
+    public const string Export = nameof(Export);
 }

@@ -109,6 +109,69 @@ public class EmployeeOvertimesController : ControllerBase
 
 
 
+    // =========================================================
+    // Bulk Approve
+    // =========================================================
+
+    [HttpPost("bulk-approve")]
+    [Authorize(Policy = HRPermissions.OvertimeApproval.Approve)]
+    public async Task<IActionResult> BulkApprove(
+        BulkApproveOvertimeDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result =
+            await _service.BulkApproveAsync(
+                dto,
+                cancellationToken);
+
+
+        if (!result.Success)
+            return BadRequest(result);
+
+
+        return Ok(result);
+    }
+
+
+
+    // =========================================================
+    // Approval Selection (server-side Select All snapshot)
+    // =========================================================
+
+    [HttpPost("approval-selection")]
+    [Authorize(Policy = HRPermissions.OvertimeApproval.Approve)]
+    public async Task<IActionResult> CreateApprovalSelection(
+        CreateOvertimeApprovalSelectionDto dto,
+        CancellationToken cancellationToken)
+    {
+        var result =
+            await _service.CreateApprovalSelectionAsync(
+                dto,
+                cancellationToken);
+
+        if (!result.Success)
+            return BadRequest(result);
+
+        return Ok(result);
+    }
+
+    [HttpDelete("approval-selection/{token}")]
+    [Authorize(Policy = HRPermissions.OvertimeApproval.Approve)]
+    public async Task<IActionResult> DeleteApprovalSelection(
+        string token,
+        CancellationToken cancellationToken)
+    {
+        var result =
+            await _service.DeleteApprovalSelectionAsync(
+                token,
+                cancellationToken);
+
+        if (!result.Success)
+            return BadRequest(result);
+
+        return Ok(result);
+    }
+
     [HttpPut("{id:int}/reject")]
     [Authorize(Policy = HRPermissions.OvertimeApproval.Reject)]
     public async Task<IActionResult> Reject(int id,
@@ -155,11 +218,15 @@ public class EmployeeOvertimesController : ControllerBase
     [HttpGet]
     [Authorize(Policy = HRPermissions.Overtime.View)]
     public async Task<IActionResult> GetAll(
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 100)
     {
         var result =
             await _queries.GetAllAsync(
-                cancellationToken);
+                cancellationToken,
+                pageNumber,
+                pageSize);
 
 
         return Ok(result);
@@ -186,12 +253,16 @@ public class EmployeeOvertimesController : ControllerBase
     [HttpGet("employee/{employeeId:int}")]
     [Authorize(Policy = HRPermissions.Overtime.View)]
     public async Task<IActionResult> GetEmployeeHistory(int employeeId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 100)
     {
         var result =
             await _queries.GetEmployeeHistoryAsync(
                 employeeId,
-                cancellationToken);
+                cancellationToken,
+                pageNumber,
+                pageSize);
 
 
         return Ok(result);
@@ -202,11 +273,15 @@ public class EmployeeOvertimesController : ControllerBase
     [HttpGet("pending")]
     [Authorize(Policy = HRPermissions.Overtime.View)]
     public async Task<IActionResult> GetPending(
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 100)
     {
         var result =
             await _queries.GetPendingAsync(
-                cancellationToken);
+                cancellationToken,
+                pageNumber,
+                pageSize);
 
 
         return Ok(result);
@@ -217,11 +292,15 @@ public class EmployeeOvertimesController : ControllerBase
     [HttpGet("unpaid")]
     [Authorize(Policy = HRPermissions.Overtime.View)]
     public async Task<IActionResult> GetUnpaid(
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        [FromQuery] int pageNumber = 1,
+        [FromQuery] int pageSize = 100)
     {
         var result =
             await _queries.GetUnpaidAsync(
-                cancellationToken);
+                cancellationToken,
+                pageNumber,
+                pageSize);
 
 
         return Ok(result);

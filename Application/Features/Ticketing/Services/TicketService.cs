@@ -1,6 +1,11 @@
+using FluentValidation;
+using MicroERP.Application.Authorization.Interfaces;
+using MicroERP.Application.Authorization.Permissions;
 using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.Audit.Interfaces;
+using MicroERP.Application.Features.Notifications.DTOs;
+using MicroERP.Application.Features.Notifications.Interfaces;
 using MicroERP.Application.Features.Ticketing.DTOs;
 using MicroERP.Application.Features.Ticketing.Interfaces;
 using MicroERP.Application.Features.Ticketing.Mappings;
@@ -17,15 +22,142 @@ public class TicketService : ITicketService
     private readonly IApplicationDbContext _context;
     private readonly ITicketNumberGenerator _ticketNumberGenerator;
     private readonly IAuditService _auditService;
+    private readonly INotificationService _notificationService;
+    private readonly INotificationRecipientResolver _notificationRecipientResolver;
+    private readonly ICurrentUserService _currentUser;
+    private readonly IAuthorizationManager _authorizationManager;
+    private readonly ITicketVisibilityService _visibilityService;
+    private readonly IValidator<CreateTicketDto> _createTicketValidator;
+    private readonly IValidator<UpdateTicketDto> _updateTicketValidator;
+    private readonly IValidator<ChangeTicketStatusDto> _changeTicketStatusValidator;
+    private readonly IValidator<ChangeTicketPriorityDto> _changeTicketPriorityValidator;
+    private readonly IValidator<TicketActionDto> _ticketActionValidator;
 
     public TicketService(
         IApplicationDbContext context,
         ITicketNumberGenerator ticketNumberGenerator,
-        IAuditService auditService)
+        IAuditService auditService,
+        INotificationService notificationService,
+        INotificationRecipientResolver notificationRecipientResolver,
+        ICurrentUserService currentUser,
+        IAuthorizationManager authorizationManager,
+        ITicketVisibilityService visibilityService,
+        IValidator<CreateTicketDto> createTicketValidator,
+        IValidator<UpdateTicketDto> updateTicketValidator,
+        IValidator<ChangeTicketStatusDto> changeTicketStatusValidator,
+        IValidator<ChangeTicketPriorityDto> changeTicketPriorityValidator,
+        IValidator<TicketActionDto> ticketActionValidator)
     {
         _context = context;
         _ticketNumberGenerator = ticketNumberGenerator;
         _auditService = auditService;
+        _notificationService = notificationService;
+        _notificationRecipientResolver = notificationRecipientResolver;
+        _currentUser = currentUser;
+        _authorizationManager = authorizationManager;
+        _visibilityService = visibilityService;
+        _createTicketValidator = createTicketValidator;
+        _updateTicketValidator = updateTicketValidator;
+        _changeTicketStatusValidator = changeTicketStatusValidator;
+        _changeTicketPriorityValidator = changeTicketPriorityValidator;
+        _ticketActionValidator = ticketActionValidator;
+    }
+
+    // =========================================================
+    // Permission Check
+    // =========================================================
+
+    private async Task<bool> UserHasPermissionAsync(
+        string permission)
+    {
+        var userId = _currentUser.UserId;
+
+        if (string.IsNullOrWhiteSpace(userId))
+            return false;
+
+        var userPermissions =
+            await _authorizationManager
+                .GetPermissionsByUserAsync(userId);
+
+        return userPermissions.Contains(
+            permission,
+            StringComparer.OrdinalIgnoreCase);
+    }
+
+    // =========================================================
+    // Notifications
+    // =========================================================
+
+    private async Task NotifyTicketAsync(
+        Ticket ticket,
+        bool includeReporter,
+        bool includeAssignee,
+        string title,
+        string message,
+        NotificationType type,
+        NotificationPriority priority,
+        CancellationToken ct)
+    {
+        try
+        {
+            var recipients =
+                new HashSet<string>(StringComparer.Ordinal);
+
+            if (includeAssignee)
+            {
+                var assigneeUserId =
+                    await _notificationRecipientResolver.ResolveTicketRecipientAsync(
+                        ticket.AssignedToEmployeeId,
+                        ticket.AssignedDepartmentId,
+                        ct);
+
+                if (!string.IsNullOrWhiteSpace(assigneeUserId))
+                {
+                    recipients.Add(assigneeUserId);
+                }
+            }
+
+            if (includeReporter &&
+                !string.IsNullOrWhiteSpace(ticket.CreatedBy))
+            {
+                recipients.Add(ticket.CreatedBy);
+            }
+
+            var actorUserId = _currentUser.UserId;
+
+            if (!string.IsNullOrWhiteSpace(actorUserId))
+            {
+                recipients.Remove(actorUserId);
+            }
+
+            foreach (var recipientUserId in recipients)
+            {
+                try
+                {
+                    await _notificationService.CreateAsync(
+                        new CreateNotificationDto
+                        {
+                            RecipientUserId = recipientUserId,
+                            Title = title,
+                            Message = message,
+                            Type = type,
+                            Priority = priority,
+                            Module = "Ticket",
+                            EntityType = "Ticket",
+                            EntityId = ticket.Id
+                        },
+                        ct);
+                }
+                catch
+                {
+                    // Notification failure must not affect the ticket operation.
+                }
+            }
+        }
+        catch
+        {
+            // Notification failure must not affect the ticket operation.
+        }
     }
 
     // =========================================================
@@ -45,6 +177,17 @@ public async Task<Result<TicketDto>> CreateAsync(
         {
             return Result<TicketDto>.Failure(
                 "Request is required.");
+        }
+
+        var createValidation =
+            await _createTicketValidator.ValidateAsync(dto, ct);
+
+        if (!createValidation.IsValid)
+        {
+            return Result<TicketDto>.Failure(
+                string.Join(
+                    Environment.NewLine,
+                    createValidation.Errors.Select(x => x.ErrorMessage)));
         }
 
         if (string.IsNullOrWhiteSpace(dto.Title))
@@ -69,20 +212,35 @@ public async Task<Result<TicketDto>> CreateAsync(
         // Category
         // =====================================================
 
-        var categoryExists =
+        var userId =
+            _currentUser.UserId;
+
+        var categoryInfo =
             await _context.TicketCategories
                 .AsNoTracking()
-                .AnyAsync(
+                .Where(
                     x =>
                         x.Id == dto.CategoryId &&
-                        x.IsActive,
-                    ct);
+                        x.IsActive)
+                .Select(
+                    x => new
+                    {
+                        CreatedByName =
+                            _context.Users
+                                .Where(u => u.Id == userId)
+                                .Select(u => u.FullName)
+                                .FirstOrDefault()
+                    })
+                .FirstOrDefaultAsync(ct);
 
-        if (!categoryExists)
+        if (categoryInfo is null)
         {
             return Result<TicketDto>.Failure(
                 "Ticket category not found or inactive.");
         }
+
+        var createdByName =
+            categoryInfo.CreatedByName;
 
         // =====================================================
         // Validate Priority
@@ -95,25 +253,62 @@ public async Task<Result<TicketDto>> CreateAsync(
         }
 
         // =====================================================
+        // Validate Assignment Permission (D-10)
+        // =====================================================
+
+        if (dto.AssignedToEmployeeId.HasValue ||
+            dto.AssignedDepartmentId.HasValue)
+        {
+            var canAssign =
+                await UserHasPermissionAsync(
+                    TicketPermissions.Ticket.Assign);
+
+            if (!canAssign)
+            {
+                return Result<TicketDto>.Failure(
+                    "Assigning a ticket requires the Ticket.Assign permission.");
+            }
+        }
+
+        // =====================================================
         // Validate Assigned Employee
         // =====================================================
+        // D-11: the employee (when supplied) must be active and,
+        // when a responsible department is also supplied, must
+        // belong to that department (no silent cross-department
+        // assignment). When only an employee is supplied, the
+        // responsible department is derived from that employee so
+        // a ticket never carries an assignee without a department.
+
+        int? resolvedAssignedDepartmentId =
+            dto.AssignedDepartmentId;
 
         if (dto.AssignedToEmployeeId.HasValue)
         {
-            var assignedEmployeeExists =
+            var assignedEmployee =
                 await _context.Employees
                     .AsNoTracking()
-                    .AnyAsync(
+                    .FirstOrDefaultAsync(
                         x =>
                             x.Id == dto.AssignedToEmployeeId.Value &&
                             x.IsActive,
                         ct);
 
-            if (!assignedEmployeeExists)
+            if (assignedEmployee is null)
             {
                 return Result<TicketDto>.Failure(
                     "Assigned employee not found or inactive.");
             }
+
+            if (dto.AssignedDepartmentId.HasValue &&
+                assignedEmployee.DepartmentId != dto.AssignedDepartmentId.Value)
+            {
+                return Result<TicketDto>.Failure(
+                    "Assigned employee does not belong to the selected department.");
+            }
+
+            resolvedAssignedDepartmentId =
+                assignedEmployee.DepartmentId;
         }
 
         // =====================================================
@@ -135,7 +330,19 @@ public async Task<Result<TicketDto>> CreateAsync(
 
             Description = dto.Description.Trim(),
 
-            Status = TicketStatus.Open,
+            // D-11 M1: any routing — individual assignee or
+            // department-only — lands the ticket in Assigned, the
+            // existing "routed/owned" status. This unifies
+            // creation-time routing with subsequent routing
+            // (AssignAsync), which also sets Assigned for both
+            // forms. Unrouted tickets remain Open (the triage
+            // queue is defined by the absence of a responsible
+            // department, not by status).
+            Status =
+                dto.AssignedToEmployeeId.HasValue ||
+                resolvedAssignedDepartmentId.HasValue
+                    ? TicketStatus.Assigned
+                    : TicketStatus.Open,
 
             Priority = dto.Priority,
 
@@ -145,7 +352,7 @@ public async Task<Result<TicketDto>> CreateAsync(
                 dto.AssignedToEmployeeId,
 
             AssignedDepartmentId =
-                dto.AssignedDepartmentId,
+                resolvedAssignedDepartmentId,
 
             DueOn = dto.DueOn
         };
@@ -155,6 +362,32 @@ public async Task<Result<TicketDto>> CreateAsync(
             ct);
 
         // =====================================================
+        // Assignment Record (D-11)
+        // =====================================================
+        // A created ticket that already carries an individual
+        // assignee gets a current TicketAssignment row so the
+        // assignment history and the unassign operation (which
+        // requires a current assignment) stay coherent.
+
+        if (ticket.AssignedToEmployeeId.HasValue)
+        {
+            await _context.TicketAssignments.AddAsync(
+                new TicketAssignment
+                {
+                    TicketId = ticket.Id,
+
+                    EmployeeId =
+                        ticket.AssignedToEmployeeId.Value,
+
+                    DepartmentId =
+                        ticket.AssignedDepartmentId,
+
+                    IsCurrent = true
+                },
+                ct);
+        }
+
+        // =====================================================
         // Create History
         // =====================================================
 
@@ -162,7 +395,7 @@ public async Task<Result<TicketDto>> CreateAsync(
             ticket,
             TicketHistoryAction.Created,
             null,
-            TicketStatus.Open.ToString(),
+            ticket.Status.ToString(),
             "Ticket created.",
             ct);
 
@@ -173,10 +406,31 @@ public async Task<Result<TicketDto>> CreateAsync(
         await _context.SaveChangesAsync(ct);
 
         // =====================================================
+        // Notification - T1 Ticket Created With Assignee
+        // =====================================================
+
+        if (ticket.AssignedToEmployeeId.HasValue ||
+            ticket.AssignedDepartmentId.HasValue)
+        {
+            await NotifyTicketAsync(
+                ticket,
+                includeReporter: false,
+                includeAssignee: true,
+                title: "Ticket Assigned",
+                message:
+                    $"Ticket {ticket.TicketNumber} has been assigned to you.",
+                type: NotificationType.Info,
+                priority: ticket.Priority == TicketPriority.Critical
+                    ? NotificationPriority.High
+                    : NotificationPriority.Normal,
+                ct);
+        }
+
+        // =====================================================
         // Audit
         // =====================================================
 
-        await _auditService.LogAsync(
+        await TryLogAuditAsync(
             AuditActions.Create,
             nameof(Ticket),
             ticket.Id.ToString(),
@@ -192,20 +446,8 @@ public async Task<Result<TicketDto>> CreateAsync(
                 ticket.AssignedToEmployeeId,
                 ticket.AssignedDepartmentId,
                 ticket.DueOn
-            });
-
-        // =====================================================
-        // Get Creator Name
-        // =====================================================
-
-        var createdByName =
-            await _context.Users
-                .AsNoTracking()
-                .Where(x =>
-                    x.Id == ticket.CreatedBy)
-                .Select(x =>
-                    x.FullName)
-                .FirstOrDefaultAsync(ct);
+            },
+            ct);
 
         // =====================================================
         // Result
@@ -257,6 +499,16 @@ public async Task<Result<TicketDto>> CreateAsync(
         // =====================================================
 
         if (ticket is null)
+        {
+            return Result<TicketDto>.Failure(
+                "Ticket not found.");
+        }
+
+        // =====================================================
+        // Record-Level Visibility (D-11)
+        // =====================================================
+
+        if (!await _visibilityService.CanViewAsync(ticket, ct))
         {
             return Result<TicketDto>.Failure(
                 "Ticket not found.");
@@ -339,6 +591,60 @@ public async Task<Result<TicketDto>> CreateAsync(
             _context.Tickets
                 .AsNoTracking()
                 .AsQueryable();
+
+        // =========================================================
+        // Record-Level Visibility Scope (D-11)
+        // =========================================================
+        // Applied before any caller-supplied filter, counting, or
+        // pagination so a scoped caller can never widen the result
+        // set by supplying filter values.
+
+        query =
+            await _visibilityService.ApplyViewScopeAsync(
+                query,
+                ct);
+
+        // =========================================================
+        // My Department (D-11)
+        // =========================================================
+        // Server-resolved to the caller's own employee department.
+        // Clients cannot target another department through this flag.
+
+        if (filter.MyDepartment == true)
+        {
+            var callerDepartmentId =
+                await _visibilityService
+                    .GetCallerDepartmentIdAsync(ct);
+
+            if (!callerDepartmentId.HasValue)
+            {
+                return Result<PagedResult<TicketDto>>.Failure(
+                    "No employee department is associated with the current user.");
+            }
+
+            var myDepartmentId =
+                callerDepartmentId.Value;
+
+            query =
+                query.Where(
+                    x =>
+                        x.AssignedDepartmentId == myDepartmentId);
+        }
+
+        // =========================================================
+        // Awaiting Triage (D-11)
+        // =========================================================
+        // Tickets that have not yet been routed to a responsible
+        // department and have no individual assignee.
+
+        if (filter.AwaitingTriage == true)
+        {
+            query =
+                query.Where(
+                    x =>
+                        x.AssignedDepartmentId == null &&
+                        x.AssignedToEmployeeId == null);
+        }
 
         // =========================================================
         // Search
@@ -460,13 +766,21 @@ public async Task<Result<TicketDto>> CreateAsync(
         // From Date
         // =========================================================
 
+        // Calendar-date bounds: date-only query values arrive as
+        // DateTime with Kind = Unspecified and are compared against the
+        // UTC CreatedOn column, so the selected dates are read as UTC
+        // calendar days (same convention as OvertimeReportQueries).
+
         if (filter.FromDate.HasValue)
         {
+            var fromDate =
+                filter.FromDate.Value.Date;
+
             query =
                 query.Where(
                     x =>
                         x.CreatedOn >=
-                        filter.FromDate.Value);
+                        fromDate);
         }
 
         // =========================================================
@@ -475,11 +789,25 @@ public async Task<Result<TicketDto>> CreateAsync(
 
         if (filter.ToDate.HasValue)
         {
-            query =
-                query.Where(
-                    x =>
-                        x.CreatedOn <=
-                        filter.ToDate.Value);
+            // Exclusive upper bound so the whole ToDate day is included
+            // and no precision-dependent end-of-day value is needed.
+            // 9999-12-31 has no following day: no upper bound is added, so
+            // every value on the final calendar day (including the exact
+            // DateTime.MaxValue instant) stays included.
+            var toDateDay =
+                filter.ToDate.Value.Date;
+
+            if (toDateDay < DateTime.MaxValue.Date)
+            {
+                var toDateExclusive =
+                    toDateDay.AddDays(1);
+
+                query =
+                    query.Where(
+                        x =>
+                            x.CreatedOn <
+                            toDateExclusive);
+            }
         }
 
         // =========================================================
@@ -589,11 +917,32 @@ public async Task<Result<TicketDto>> CreateAsync(
     // =========================================================
 
    
-   public async Task<Result<TicketDto>> UpdateAsync(
+    public async Task<Result<TicketDto>> UpdateAsync(
     int id,
     UpdateTicketDto dto,
     CancellationToken ct = default)
     {
+        // =========================================================
+        // Validate
+        // =========================================================
+
+        if (dto is null)
+        {
+            return Result<TicketDto>.Failure(
+                "Request is required.");
+        }
+
+        var updateValidation =
+            await _updateTicketValidator.ValidateAsync(dto, ct);
+
+        if (!updateValidation.IsValid)
+        {
+            return Result<TicketDto>.Failure(
+                string.Join(
+                    Environment.NewLine,
+                    updateValidation.Errors.Select(x => x.ErrorMessage)));
+        }
+
         // =========================================================
         // Get Ticket
         // =========================================================
@@ -605,6 +954,16 @@ public async Task<Result<TicketDto>> CreateAsync(
                     ct);
 
         if (ticket is null)
+        {
+            return Result<TicketDto>.Failure(
+                "Ticket not found.");
+        }
+
+        // =========================================================
+        // Record-Level Visibility (D-11)
+        // =========================================================
+
+        if (!await _visibilityService.CanViewAsync(ticket, ct))
         {
             return Result<TicketDto>.Failure(
                 "Ticket not found.");
@@ -755,15 +1114,14 @@ public async Task<Result<TicketDto>> CreateAsync(
         // Due Date
         // =========================================================
 
-        if (dto.DueOn.HasValue)
+        // Presence-aware: omitted DueOn preserves the stored value,
+        // explicit null clears it, supplied value updates it.
+        if (dto.IsDueOnSet && ticket.DueOn != dto.DueOn)
         {
-            if (ticket.DueOn != dto.DueOn.Value)
-            {
-                ticket.DueOn =
-                    dto.DueOn.Value;
+            ticket.DueOn =
+                dto.DueOn;
 
-                hasChanges = true;
-            }
+            hasChanges = true;
         }
 
         // =========================================================
@@ -799,12 +1157,13 @@ public async Task<Result<TicketDto>> CreateAsync(
         // Audit
         // =========================================================
 
-        await _auditService.LogAsync(
+        await TryLogAuditAsync(
             AuditActions.Update,
             nameof(Ticket),
             ticket.Id.ToString(),
             oldValues,
-            newValues);
+            newValues,
+            ct);
         // =====================================================
         // Get Creator Name
         // =====================================================
@@ -850,6 +1209,17 @@ public async Task<Result<TicketDto>> CreateAsync(
                 "Request is required.");
         }
 
+        var statusValidation =
+            await _changeTicketStatusValidator.ValidateAsync(dto, ct);
+
+        if (!statusValidation.IsValid)
+        {
+            return Result<TicketDto>.Failure(
+                string.Join(
+                    Environment.NewLine,
+                    statusValidation.Errors.Select(x => x.ErrorMessage)));
+        }
+
         if (dto.TicketId <= 0)
         {
             return Result<TicketDto>.Failure(
@@ -875,6 +1245,16 @@ public async Task<Result<TicketDto>> CreateAsync(
                     ct);
 
         if (ticket is null)
+        {
+            return Result<TicketDto>.Failure(
+                "Ticket not found.");
+        }
+
+        // =========================================================
+        // Record-Level Visibility (D-11)
+        // =========================================================
+
+        if (!await _visibilityService.CanViewAsync(ticket, ct))
         {
             return Result<TicketDto>.Failure(
                 "Ticket not found.");
@@ -1001,10 +1381,33 @@ public async Task<Result<TicketDto>> CreateAsync(
         await _context.SaveChangesAsync(ct);
 
         // =========================================================
+        // Notification - T3 Ticket Status Changed
+        // =========================================================
+
+        await NotifyTicketAsync(
+            ticket,
+            includeReporter: true,
+            includeAssignee: true,
+            title: "Ticket Status Changed",
+            message:
+                $"Ticket {ticket.TicketNumber} status changed from {oldStatus} to {ticket.Status}.",
+            type: dto.Status switch
+            {
+                TicketStatus.Resolved => NotificationType.Success,
+                TicketStatus.Closed => NotificationType.Success,
+                TicketStatus.Cancelled => NotificationType.Warning,
+                _ => NotificationType.Info
+            },
+            priority: ticket.Priority == TicketPriority.Critical
+                ? NotificationPriority.High
+                : NotificationPriority.Normal,
+            ct);
+
+        // =========================================================
         // Audit
         // =========================================================
 
-        await _auditService.LogAsync(
+        await TryLogAuditAsync(
             AuditActions.Update,
             nameof(Ticket),
             ticket.Id.ToString(),
@@ -1016,7 +1419,8 @@ public async Task<Result<TicketDto>> CreateAsync(
             {
                 Status = ticket.Status.ToString(),
                 Notes = dto.Notes
-            });
+            },
+            ct);
 
         // =========================================================
         // Get Updated Ticket
@@ -1025,13 +1429,69 @@ public async Task<Result<TicketDto>> CreateAsync(
         var updatedTicket =
             await _context.Tickets
                 .AsNoTracking()
-                .Include(x => x.Category)
-                .Include(x => x.AssignedToEmployee)
-                    .ThenInclude(x => x.User)
-                .Include(x => x.AssignedDepartment)
-                .FirstOrDefaultAsync(
-                    x => x.Id == ticket.Id,
-                    ct);
+                .Where(x => x.Id == ticket.Id)
+                .Select(x => new TicketDto
+                {
+                    Id = x.Id,
+
+                    TicketNumber =
+                        x.TicketNumber,
+
+                    Title =
+                        x.Title,
+
+                    Description =
+                        x.Description,
+
+                    Status =
+                        x.Status,
+
+                    Priority =
+                        x.Priority,
+
+                    CategoryId =
+                        x.CategoryId,
+
+                    CategoryName =
+                        x.Category != null
+                            ? x.Category.Name ?? string.Empty
+                            : string.Empty,
+
+                    CreatedByName =
+                        _context.Users
+                            .Where(u => u.Id == x.CreatedBy)
+                            .Select(u => u.FullName)
+                            .FirstOrDefault(),
+
+                    AssignedToEmployeeId =
+                        x.AssignedToEmployeeId,
+
+                    AssignedToEmployeeName =
+                        x.AssignedToEmployee != null
+                            ? x.AssignedToEmployee.User.FullName
+                            : null,
+
+                    AssignedDepartmentId =
+                        x.AssignedDepartmentId,
+
+                    AssignedDepartmentName =
+                        x.AssignedDepartment != null
+                            ? x.AssignedDepartment.NameEn
+                            : null,
+
+                    DueOn =
+                        x.DueOn,
+
+                    ResolvedOn =
+                        x.ResolvedOn,
+
+                    ClosedOn =
+                        x.ClosedOn,
+
+                    CreatedOn =
+                        x.CreatedOn
+                })
+                .FirstOrDefaultAsync(ct);
 
         if (updatedTicket is null)
         {
@@ -1040,22 +1500,11 @@ public async Task<Result<TicketDto>> CreateAsync(
         }
 
         // =========================================================
-        // Get Creator Name
-        // =========================================================
-
-        var createdByName =
-            await _context.Users
-                .AsNoTracking()
-                .Where(x => x.Id == updatedTicket.CreatedBy)
-                .Select(x => x.FullName)
-                .FirstOrDefaultAsync(ct);
-
-        // =========================================================
         // Result
         // =========================================================
 
         return Result<TicketDto>.Succeeded(
-            updatedTicket.ToDto(createdByName),
+            updatedTicket,
             "Ticket status changed successfully.");
     }
 
@@ -1076,6 +1525,17 @@ public async Task<Result<TicketDto>> ChangePriorityAsync(
         {
             return Result<TicketDto>.Failure(
                 "Request is required.");
+        }
+
+        var priorityValidation =
+            await _changeTicketPriorityValidator.ValidateAsync(dto, ct);
+
+        if (!priorityValidation.IsValid)
+        {
+            return Result<TicketDto>.Failure(
+                string.Join(
+                    Environment.NewLine,
+                    priorityValidation.Errors.Select(x => x.ErrorMessage)));
         }
 
         if (dto.TicketId <= 0)
@@ -1103,6 +1563,16 @@ public async Task<Result<TicketDto>> ChangePriorityAsync(
                     ct);
 
         if (ticket is null)
+        {
+            return Result<TicketDto>.Failure(
+                "Ticket not found.");
+        }
+
+        // =========================================================
+        // Record-Level Visibility (D-11)
+        // =========================================================
+
+        if (!await _visibilityService.CanViewAsync(ticket, ct))
         {
             return Result<TicketDto>.Failure(
                 "Ticket not found.");
@@ -1171,10 +1641,27 @@ public async Task<Result<TicketDto>> ChangePriorityAsync(
         await _context.SaveChangesAsync(ct);
 
         // =========================================================
+        // Notification - T4 Ticket Priority Changed
+        // =========================================================
+
+        await NotifyTicketAsync(
+            ticket,
+            includeReporter: false,
+            includeAssignee: true,
+            title: "Ticket Priority Changed",
+            message:
+                $"Ticket {ticket.TicketNumber} priority changed from {oldPriority} to {ticket.Priority}.",
+            type: NotificationType.Warning,
+            priority: ticket.Priority == TicketPriority.Critical
+                ? NotificationPriority.High
+                : NotificationPriority.Normal,
+            ct);
+
+        // =========================================================
         // Audit
         // =========================================================
 
-        await _auditService.LogAsync(
+        await TryLogAuditAsync(
             AuditActions.Update,
             nameof(Ticket),
             ticket.Id.ToString(),
@@ -1190,7 +1677,8 @@ public async Task<Result<TicketDto>> ChangePriorityAsync(
 
                 Notes =
                     dto.Notes
-            });
+            },
+            ct);
 
         // =========================================================
         // Get Creator Name
@@ -1342,6 +1830,17 @@ public async Task<Result<TicketDto>> ChangePriorityAsync(
                 "Request is required.");
         }
 
+        var reopenValidation =
+            await _ticketActionValidator.ValidateAsync(dto, ct);
+
+        if (!reopenValidation.IsValid)
+        {
+            return Result<TicketDto>.Failure(
+                string.Join(
+                    Environment.NewLine,
+                    reopenValidation.Errors.Select(x => x.ErrorMessage)));
+        }
+
         if (dto.TicketId <= 0)
         {
             return Result<TicketDto>.Failure(
@@ -1365,6 +1864,16 @@ public async Task<Result<TicketDto>> ChangePriorityAsync(
         }
 
         // =========================================================
+        // Record-Level Visibility (D-11)
+        // =========================================================
+
+        if (!await _visibilityService.CanViewAsync(ticket, ct))
+        {
+            return Result<TicketDto>.Failure(
+                "Ticket not found.");
+        }
+
+        // =========================================================
         // Validate Status
         // =========================================================
 
@@ -1378,11 +1887,15 @@ public async Task<Result<TicketDto>> ChangePriorityAsync(
         // =========================================================
         // Validate Assignment
         // =========================================================
+        // D-11 M1: a department-only route is a valid reopen target.
+        // The ticket must carry either an individual assignee or a
+        // responsible department; neither may be absent.
 
-        if (!ticket.AssignedToEmployeeId.HasValue)
+        if (!ticket.AssignedToEmployeeId.HasValue &&
+            !ticket.AssignedDepartmentId.HasValue)
         {
             return Result<TicketDto>.Failure(
-                "Ticket cannot be reopened because it has no assigned employee.");
+                "Ticket cannot be reopened because it has no assigned employee or responsible department.");
         }
 
         // =========================================================
@@ -1393,7 +1906,7 @@ public async Task<Result<TicketDto>> ChangePriorityAsync(
             ticket.Status;
 
         var employeeId =
-            ticket.AssignedToEmployeeId.Value;
+            ticket.AssignedToEmployeeId;
 
         var departmentId =
             ticket.AssignedDepartmentId;
@@ -1442,30 +1955,62 @@ public async Task<Result<TicketDto>> ChangePriorityAsync(
             // =====================================================
             // Create New Assignment
             // =====================================================
+            // D-11 M1: an individual assignee gets a new current
+            // TicketAssignment row (unchanged employee path). A
+            // department-only route carries no assignment row
+            // (EmployeeId is a required FK); the reopened routing is
+            // recorded in history only, matching AssignAsync's
+            // department-only behavior.
 
-            var assignment =
-                new TicketAssignment
-                {
-                    TicketId = ticket.Id,
-                    EmployeeId = employeeId,
-                    DepartmentId = departmentId,
-                    IsCurrent = true
-                };
+            if (employeeId.HasValue)
+            {
+                var assignment =
+                    new TicketAssignment
+                    {
+                        TicketId = ticket.Id,
+                        EmployeeId = employeeId.Value,
+                        DepartmentId = departmentId,
+                        IsCurrent = true
+                    };
 
-            await _context.TicketAssignments.AddAsync(
-                assignment,
-                ct);
+                await _context.TicketAssignments.AddAsync(
+                    assignment,
+                    ct);
+            }
 
 
             // =====================================================
             // History - Assigned
             // =====================================================
 
+            string? reopenAssignLabel;
+
+            if (employeeId.HasValue)
+            {
+                reopenAssignLabel =
+                    employeeId.Value.ToString();
+            }
+            else
+            {
+                reopenAssignLabel =
+                    departmentId.HasValue
+                        ? await _context.Departments
+                            .AsNoTracking()
+                            .Where(
+                                x =>
+                                    x.Id == departmentId.Value)
+                            .Select(
+                                x =>
+                                    x.NameEn)
+                            .FirstOrDefaultAsync(ct)
+                        : null;
+            }
+
             await CreateHistoryAsync(
                 ticket,
                 TicketHistoryAction.Assigned,
                 null,
-                employeeId.ToString(),
+                reopenAssignLabel,
                 "Ticket reassigned automatically after reopening.",
                 ct);
 
@@ -1495,10 +2040,27 @@ public async Task<Result<TicketDto>> ChangePriorityAsync(
         }
 
         // =========================================================
+        // Notification - T3 Ticket Reopened (after commit)
+        // =========================================================
+
+        await NotifyTicketAsync(
+            ticket,
+            includeReporter: true,
+            includeAssignee: true,
+            title: "Ticket Reopened",
+            message:
+                $"Ticket {ticket.TicketNumber} has been reopened.",
+            type: NotificationType.Info,
+            priority: ticket.Priority == TicketPriority.Critical
+                ? NotificationPriority.High
+                : NotificationPriority.Normal,
+            ct);
+
+        // =========================================================
         // Audit
         // =========================================================
 
-        await _auditService.LogAsync(
+        await TryLogAuditAsync(
             AuditActions.Update,
             nameof(Ticket),
             ticket.Id.ToString(),
@@ -1517,35 +2079,75 @@ public async Task<Result<TicketDto>> ChangePriorityAsync(
 
 
         // =========================================================
-        // Get Creator Name
-        // =========================================================
-
-        var createdByName =
-            await _context.Users
-                .AsNoTracking()
-                .Where(
-                    x =>
-                        x.Id == ticket.CreatedBy)
-                .Select(
-                    x =>
-                        x.FullName)
-                .FirstOrDefaultAsync(ct);
-
-
-        // =========================================================
         // Get Updated Ticket
         // =========================================================
 
         var updatedTicket =
             await _context.Tickets
                 .AsNoTracking()
-                .Include(x => x.Category)
-                .Include(x => x.AssignedToEmployee)
-                    .ThenInclude(x => x.User)
-                .Include(x => x.AssignedDepartment)
-                .FirstOrDefaultAsync(
-                    x => x.Id == ticket.Id,
-                    ct);
+                .Where(x => x.Id == ticket.Id)
+                .Select(x => new TicketDto
+                {
+                    Id = x.Id,
+
+                    TicketNumber =
+                        x.TicketNumber,
+
+                    Title =
+                        x.Title,
+
+                    Description =
+                        x.Description,
+
+                    Status =
+                        x.Status,
+
+                    Priority =
+                        x.Priority,
+
+                    CategoryId =
+                        x.CategoryId,
+
+                    CategoryName =
+                        x.Category != null
+                            ? x.Category.Name ?? string.Empty
+                            : string.Empty,
+
+                    CreatedByName =
+                        _context.Users
+                            .Where(u => u.Id == x.CreatedBy)
+                            .Select(u => u.FullName)
+                            .FirstOrDefault(),
+
+                    AssignedToEmployeeId =
+                        x.AssignedToEmployeeId,
+
+                    AssignedToEmployeeName =
+                        x.AssignedToEmployee != null
+                            ? x.AssignedToEmployee.User.FullName
+                            : null,
+
+                    AssignedDepartmentId =
+                        x.AssignedDepartmentId,
+
+                    AssignedDepartmentName =
+                        x.AssignedDepartment != null
+                            ? x.AssignedDepartment.NameEn
+                            : null,
+
+                    DueOn =
+                        x.DueOn,
+
+                    ResolvedOn =
+                        x.ResolvedOn,
+
+                    ClosedOn =
+                        x.ClosedOn,
+
+                    CreatedOn =
+                        x.CreatedOn
+                })
+                .FirstOrDefaultAsync(ct);
 
         if (updatedTicket is null)
         {
@@ -1559,7 +2161,7 @@ public async Task<Result<TicketDto>> ChangePriorityAsync(
         // =========================================================
 
         return Result<TicketDto>.Succeeded(
-            updatedTicket.ToDto(createdByName),
+            updatedTicket,
             "Ticket reopened and reassigned successfully.");
     }
 
@@ -1603,6 +2205,16 @@ public async Task<Result<TicketDto>> ChangePriorityAsync(
         }
 
         // =========================================================
+        // Record-Level Visibility (D-11)
+        // =========================================================
+
+        if (!await _visibilityService.CanViewAsync(ticket, ct))
+        {
+            return Result.Failure(
+                "Ticket not found.");
+        }
+
+        // =========================================================
         // Old Values
         // =========================================================
 
@@ -1629,7 +2241,7 @@ public async Task<Result<TicketDto>> ChangePriorityAsync(
         // Audit
         // =========================================================
 
-        await _auditService.LogAsync(
+        await TryLogAuditAsync(
             AuditActions.Delete,
             nameof(Ticket),
             ticket.Id.ToString(),
@@ -1642,7 +2254,8 @@ public async Task<Result<TicketDto>> ChangePriorityAsync(
                 Priority = ticket.Priority.ToString(),
                 ticket.IsActive,
                 ticket.IsDeleted
-            });
+            },
+            ct);
 
         // =========================================================
         // Result
@@ -1751,16 +2364,59 @@ public async Task<Result<TicketDto>> ChangePriorityAsync(
 
             Action = action,
 
-            OldValue = oldValue,
+            OldValue = BoundHistoryValue(oldValue),
 
-            NewValue = newValue,
+            NewValue = BoundHistoryValue(newValue),
 
-            Notes = notes
+            Notes = BoundHistoryValue(notes)
         };
 
         await _context.TicketHistories.AddAsync(
             history,
             ct);
+    }
+
+    // TicketHistory OldValue/NewValue/Notes are limited to 2000 characters
+    // at the persistence layer (History values such as employee FullName are
+    // stored as nvarchar(max) and are otherwise unbounded). Bounded
+    // representation keeps writes from failing at SaveChanges.
+    private static string? BoundHistoryValue(string? value)
+    {
+        if (value is null || value.Length <= 2000)
+            return value;
+
+        return value[..1997] + "...";
+    }
+
+    // =========================================================
+    // Audit (best effort)
+    // =========================================================
+
+    // The business operation is already committed before audit is written,
+    // so an audit write failure must not turn a successful operation into
+    // an error response (same best-effort pattern as NotifyTicketAsync).
+    private async Task TryLogAuditAsync(
+        string action,
+        string entityName,
+        string? entityId = null,
+        object? oldValues = null,
+        object? newValues = null,
+        CancellationToken ct = default)
+    {
+        try
+        {
+            await _auditService.LogAsync(
+                action,
+                entityName,
+                entityId,
+                oldValues,
+                newValues,
+                ct);
+        }
+        catch
+        {
+            // Audit failure must not affect the ticket operation.
+        }
     }
 
 

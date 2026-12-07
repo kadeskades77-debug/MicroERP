@@ -32,13 +32,4 @@ public class EmployeeLoanFilterDto
     public int? InstallmentMonth { get; set; }
 
     public LoanInstallmentStatus? InstallmentStatus { get; set; }
-
-
-    // =========================================================
-    // Pagination
-    // =========================================================
-
-    public int PageNumber { get; set; } = 1;
-
-    public int PageSize { get; set; } = 20;
 }

@@ -28,5 +28,18 @@ public class PayrollAdjustmentConfiguration
             .WithMany()
             .HasForeignKey(x => x.PayrollPeriodId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        // P3-B: one PayrollAdjustment may claim a given EmployeeOvertime
+        // at most once. The filtered unique index is the concurrency-safe
+        // duplicate-prevention mechanism (the service pre-check is only a
+        // friendly first line of defense).
+        builder.HasOne(x => x.SourceOvertime)
+            .WithMany()
+            .HasForeignKey(x => x.SourceOvertimeId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasIndex(x => x.SourceOvertimeId)
+            .IsUnique()
+            .HasFilter("[SourceOvertimeId] IS NOT NULL");
     }
 }

@@ -1,4 +1,5 @@
 ﻿using MicroERP.Application.Authorization.Interfaces;
+using MicroERP.Application.Common.Email.Interfaces;
 using MicroERP.Application.Common.Files.Interfaces;
 using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Features.Audit.Interfaces;
@@ -76,6 +77,12 @@ public static class DependencyInjection
 
 
 
+        // Email
+
+        services.AddScoped<IEmailService, EmailService>();
+
+
+
 
         // Leave Background Jobs
 
@@ -92,6 +99,14 @@ public static class DependencyInjection
         // Recruitment Expiration Background Job
 
         services.AddHostedService<RecruitmentExpirationJob>();
+
+        // Public Tracking Challenge Retention Cleanup Background Job
+
+        services.AddHostedService<TrackingChallengeCleanupJob>();
+
+        // Overtime Approval Selection Retention Cleanup Background Job
+
+        services.AddHostedService<OvertimeApprovalSelectionCleanupJob>();
 
 
         return services;

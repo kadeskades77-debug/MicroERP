@@ -46,83 +46,99 @@ public static class EmployeeEvaluationSeeder
             return;
 
 
-        // =========================================================
-        // Employees
-        // =========================================================
+// =========================================================
+// Attendance Performance
+// Discover all available employee/month combinations
+// =========================================================
 
-        var employees =
-            await context.Employees
-                .AsNoTracking()
-                .Select(x => x.Id)
-                .ToListAsync();
+var attendancePerformances =
+    await context.AttendancePerformances
+        .AsNoTracking()
+        .ToListAsync();
 
-        if (employees.Count == 0)
-            return;
-
-
-        // =========================================================
-        // Evaluation Periods
-        // =========================================================
-
-        var periods =
-            await context.EvaluationPeriods
-                .AsNoTracking()
-                .Where(x =>
-                    x.StartDate.Day == 1&& x.Status== EvaluationPeriodStatus.Open)
-                .OrderBy(x => x.StartDate)
-                .ToListAsync();
-
-        if (periods.Count == 0)
-            return;
+if (attendancePerformances.Count == 0)
+    return;
 
 
-        // =========================================================
-        // Attendance Performance
-        // =========================================================
+// =========================================================
+// Evaluation Periods
+// Include Open and Closed periods
+// Only periods with AttendancePerformance data
+// =========================================================
 
-        var attendancePerformances =
-            await context.AttendancePerformances
-                .AsNoTracking()
-                .ToListAsync();
+var availableMonths = attendancePerformances
+    .Select(x => new { x.Year, x.Month })
+    .Distinct()
+    .ToList();
 
+var periods =
+    await context.EvaluationPeriods
+        .AsNoTracking()
+        .Where(x => x.StartDate.Day == 1)
+        .OrderBy(x => x.StartDate)
+        .ToListAsync();
 
-        // =========================================================
-        // Evaluator
-        // =========================================================
-        //
-        // EvaluatorId هو string مربوط بالمستخدم.
-        // نستخدم أول User موجود في النظام للسيدر.
-        // =========================================================
+periods = periods
+    .Where(p => availableMonths.Any(m =>
+        m.Year == p.StartDate.Year &&
+        m.Month == p.StartDate.Month))
+    .ToList();
 
-        var evaluatorId =
-            await context.Users
-                .Select(x => x.Id)
-                .FirstOrDefaultAsync();
-
-        if (string.IsNullOrWhiteSpace(evaluatorId))
-            return;
-
-
-        // =========================================================
-        // Existing Evaluations
-        // =========================================================
-
-        var existingEvaluations =
-            await context.EmployeeEvaluations
-                .AsNoTracking()
-                .Select(x => new
-                {
-                    x.EmployeeId,
-                    x.PeriodId
-                })
-                .ToListAsync();
+if (periods.Count == 0)
+    return;
 
 
-        var existingKeys =
-            existingEvaluations
-                .Select(x =>
-                    (x.EmployeeId, x.PeriodId))
-                .ToHashSet();
+// =========================================================
+// Employees
+// Only employees with AttendancePerformance
+// =========================================================
+
+var employees =
+    attendancePerformances
+        .Select(x => x.EmployeeId)
+        .Distinct()
+        .ToList();
+
+if (employees.Count == 0)
+    return;
+
+
+// =========================================================
+// Evaluator
+// =========================================================
+//
+// EvaluatorId هو string مربوط بالمستخدم.
+// نستخدم أول User موجود في النظام للسيدر.
+//
+
+var evaluatorId =
+    await context.Users
+        .Select(x => x.Id)
+        .FirstOrDefaultAsync();
+
+if (string.IsNullOrWhiteSpace(evaluatorId))
+    return;
+
+
+// =========================================================
+// Existing Evaluations
+// =========================================================
+
+var existingEvaluations =
+    await context.EmployeeEvaluations
+        .AsNoTracking()
+        .Select(x => new
+        {
+            x.EmployeeId,
+            x.PeriodId
+        })
+        .ToListAsync();
+
+var existingKeys =
+    existingEvaluations
+        .Select(x => (x.EmployeeId, x.PeriodId))
+        .ToHashSet();
+
 
 
         // =========================================================

@@ -38,6 +38,23 @@ public static class HRPermissions
 
 
         // =========================================================
+        // Employee Bank Account
+        // =========================================================
+
+        public static class EmployeeBankAccount
+        {
+            public const string View =
+                "HR.EmployeeBankAccount.View";
+            public const string Create =
+                "HR.EmployeeBankAccount.Create";
+            public const string Update =
+                "HR.EmployeeBankAccount.Update";
+            public const string Delete =
+                "HR.EmployeeBankAccount.Delete";
+        }
+
+
+        // =========================================================
         // Department
         // =========================================================
 
@@ -84,6 +101,14 @@ public static class HRPermissions
         public const string Create = "HR.EmployeeLeaveBalance.Create";
         public const string Update = "HR.EmployeeLeaveBalance.Update";
         public const string Delete = "HR.EmployeeLeaveBalance.Delete";
+    }
+
+    public static class LeaveBalance
+    {
+        public static class CarryForward
+        {
+            public const string Approve = "LeaveBalance.CarryForward.Approve";
+        }
     }
 
     public static class LeavePolicy
@@ -168,6 +193,14 @@ public static class HRPermissions
     {
         public const string Pay = "HR.PayrollPayment.Pay";
     }
+    public static class PayrollBankDetails
+    {
+        public const string View =
+            "HR.Payroll.BankDetails.View";
+
+        public const string Export =
+            "HR.Payroll.BankDetails.Export";
+    }
     public static class PayrollLoan
     {
         public const string View = "HR.PayrollLoan.View";
@@ -176,6 +209,7 @@ public static class HRPermissions
         public const string Cancel = "HR.PayrollLoan.Cancel";
         public const string Suspend = "HR.PayrollLoan.Suspend";
         public const string Resume = "HR.PayrollLoan.Resume";
+        public const string Approve = "HR.PayrollLoan.Approve";
     }
     public static class Overtime
     {
@@ -188,6 +222,20 @@ public static class HRPermissions
     {
         public const string Approve = "HR.OvertimeApproval.Approve";
         public const string Reject = "HR.OvertimeApproval.Reject";
+    }
+    public static class OvertimePolicy
+    {
+        public const string View = "HR.OvertimePolicy.View";
+        public const string Create = "HR.OvertimePolicy.Create";
+        public const string Update = "HR.OvertimePolicy.Update";
+        public const string Delete = "HR.OvertimePolicy.Delete";
+    }
+    public static class PayrollPolicy
+    {
+        public const string View = "HR.PayrollPolicy.View";
+        public const string Create = "HR.PayrollPolicy.Create";
+        public const string Update = "HR.PayrollPolicy.Update";
+        public const string Delete = "HR.PayrollPolicy.Delete";
     }
     public static class EmployeeEvaluation
     {

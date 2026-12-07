@@ -90,6 +90,7 @@ public class RolesController : BaseApiController
     //================ LOOKUP =================
 
     [HttpGet("lookup")]
+    [Authorize(Policy = RolePermissionPermissions.Role.View)]
     public async Task<IActionResult> Lookup(
         CancellationToken cancellationToken)
     {

@@ -6,6 +6,7 @@ using MicroERP.Application.Features.Audit.Interfaces;
 using MicroERP.Application.Features.Leaves.EmployeeLeaveBalances.Interfaces;
 using MicroERP.Application.Features.Leaves.EmployeeLeaves.DTOs;
 using MicroERP.Application.Features.Leaves.EmployeeLeaves.Interfaces;
+using MicroERP.Application.Features.Leaves.LeaveCarryForwardLifecycle.Interfaces;
 using MicroERP.Application.Features.Notifications.DTOs;
 using MicroERP.Application.Features.Notifications.Interfaces;
 using MicroERP.Domain.Audit;
@@ -27,6 +28,12 @@ public class EmployeeLeaveService : IEmployeeLeaveService
     private readonly INotificationService _notificationService;
     private readonly INotificationRecipientResolver _notificationRecipientResolver;
 
+    // Q7 (Agent 2): SOLE writer of EmployeeLeaveConsumptionAllocation.
+    // Optional ONLY so existing direct construction sites keep compiling;
+    // the DI container always supplies the registered service and the
+    // approve path refuses to run without it (no silent bypass).
+    private readonly ILeaveConsumptionAllocationService? _carryForwardAllocation;
+
     public EmployeeLeaveService(
         IApplicationDbContext context,
         IEmployeeLeaveQueries queries,
@@ -34,7 +41,8 @@ public class EmployeeLeaveService : IEmployeeLeaveService
         IFileStorageService fileStorage,
         IAuditService auditService,
         INotificationService notificationService,
-        INotificationRecipientResolver notificationRecipientResolver)
+        INotificationRecipientResolver notificationRecipientResolver,
+        ILeaveConsumptionAllocationService? carryForwardAllocation = null)
     {
         _context = context;
         _queries = queries;
@@ -43,6 +51,7 @@ public class EmployeeLeaveService : IEmployeeLeaveService
         _auditService = auditService;
         _notificationService = notificationService;
         _notificationRecipientResolver = notificationRecipientResolver;
+        _carryForwardAllocation = carryForwardAllocation;
     }
 
 
@@ -99,6 +108,19 @@ public class EmployeeLeaveService : IEmployeeLeaveService
     CreateLeaveDto dto,
     CancellationToken cancellationToken = default)
     {
+        // Q13 type isolation (Agent 4): Regular and Special Leave are
+        // separate categories with dedicated endpoints — the regular
+        // endpoint accepts ONLY the regular allowlist; special types
+        // (5-9) must be rejected here, backend-authoritatively.
+        if (dto.LeaveType != LeaveType.Annual &&
+            dto.LeaveType != LeaveType.Sick &&
+            dto.LeaveType != LeaveType.Emergency &&
+            dto.LeaveType != LeaveType.Unpaid)
+        {
+            return Result<LeaveDto>.Failure(
+                $"Leave type {dto.LeaveType} is a special leave type and cannot be used through the regular leave endpoint.");
+        }
+
         if (dto.StartDate > dto.EndDate)
             return Result<LeaveDto>.Failure(
                 "Start date cannot be after end date");
@@ -623,8 +645,22 @@ public class EmployeeLeaveService : IEmployeeLeaveService
 
 
 
+        // Q13 type isolation (Agent 4): block TYPE ASSIGNMENT of special
+        // types through the regular endpoint (existing rows of types 5-9
+        // remain readable/editable in other fields).
         if (dto.LeaveType.HasValue)
+        {
+            if (dto.LeaveType.Value != LeaveType.Annual &&
+                dto.LeaveType.Value != LeaveType.Sick &&
+                dto.LeaveType.Value != LeaveType.Emergency &&
+                dto.LeaveType.Value != LeaveType.Unpaid)
+            {
+                return Result<LeaveDto>.Failure(
+                    $"Leave type {dto.LeaveType.Value} is a special leave type and cannot be used through the regular leave endpoint.");
+            }
+
             leave.LeaveType = dto.LeaveType.Value;
+        }
 
 
 
@@ -884,6 +920,23 @@ public class EmployeeLeaveService : IEmployeeLeaveService
 
 
 
+        var today = DateOnly.FromDateTime(
+            DateTime.UtcNow);
+
+
+
+        if (leave.EndDate < today)
+            return Result<LeaveDto>.Failure(
+                "Cannot approve a leave request that has already ended.");
+
+
+
+        if (leave.StartDate < today)
+            return Result<LeaveDto>.Failure(
+                "Cannot approve a leave request whose leave period has already started.");
+
+
+
         await using var transaction =
             await _context.Database.BeginTransactionAsync(
                 cancellationToken);
@@ -943,16 +996,45 @@ public class EmployeeLeaveService : IEmployeeLeaveService
                             leave.EndDate,
                             cancellationToken);
 
-                    foreach (var item in annualDaysByYear)
+                    // Q7 (Agent 2, ruling 2): SOLE-writer allocation of
+                    // this approval's per-year annual day buckets across
+                    // carried-forward vs current entitlement. Runs BEFORE
+                    // the UsedDays arithmetic so the Q7-2 Carry-Forward
+                    // First split reads pre-consumption carry-forward
+                    // remaining days; writes allocations +
+                    // CarryForward.ConsumedDays only.
+                    if (_carryForwardAllocation is null)
+                        throw new InvalidOperationException(
+                            "Leave consumption allocation service is not configured.");
+
+                    // Q7-2: the allocator returns the per-bucket BALANCE
+                    // share (bucket days minus carry-forward covered days).
+                    // Only that share may be charged to UsedDays — charging
+                    // the full bucket would debit the current-year
+                    // entitlement for days that came from the carry-forward
+                    // bucket (double-counting; Q7-3 forbids changing
+                    // TotalDays). Non-CF buckets return the full bucket, so
+                    // pre-Q7 behavior is byte-identical.
+                    var balanceCharges =
+                        await _carryForwardAllocation
+                            .AllocateAnnualLeaveAsync(
+                                leave,
+                                annualDaysByYear,
+                                cancellationToken);
+
+                    foreach (var (year, balanceDays) in balanceCharges)
                     {
+                        if (balanceDays == 0)
+                            continue;
+
                         var annualBalance =
                             await GetBalanceAsync(
                                 leave.EmployeeId,
                                 LeaveType.Annual,
-                                item.Year,
+                                year,
                                 cancellationToken);
 
-                        annualBalance.UsedDays += item.Days;
+                        annualBalance.UsedDays += balanceDays;
                     }
                 }
                 else

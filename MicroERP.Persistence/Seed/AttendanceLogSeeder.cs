@@ -469,12 +469,12 @@ public static class AttendanceLogSeeder
       IAttendanceLogProcessor ProcessPendingLogs,
       CancellationToken cancellationToken)
     {
-        var startDate = new DateOnly(2026, 7, 1);
+        var startDate = new DateOnly(2026, 10, 2);
 
+        // var endDate =
+        //   new DateOnly(2026, 10, 1);
         var endDate =
-          new DateOnly(2026, 8, 28);
-        //var endDate =
-        //    DateOnly.FromDateTime(DateTime.Today);
+           DateOnly.FromDateTime(DateTime.Today);
 
         var employees =
             await context.EmployeeAttendanceDevices
@@ -513,12 +513,23 @@ public static class AttendanceLogSeeder
 
                     if (deviceEmployee.EmployeeId == fridayNumber)
                     {
-                        await CreateAttendanceLogs(
-                            context,
-                            attendanceDeviceId,
-                            deviceEmployee,
-                            date,
-                            cancellationToken);
+                        // نفس حارس الفرع الاعتيادي: لا تُنشئ سجلات
+                        // بصمة إذا كانت موجودة لهذا اليوم (يمنع التكرار
+                        // عند إعادة تشغيل المُولّد).
+                        if (!await HasAttendanceLogsAsync(
+                                context,
+                                attendanceDeviceId,
+                                deviceEmployee.DeviceEmployeeId,
+                                date,
+                                cancellationToken))
+                        {
+                            await CreateAttendanceLogs(
+                                context,
+                                attendanceDeviceId,
+                                deviceEmployee,
+                                date,
+                                cancellationToken);
+                        }
                     }
                     else
                     {
@@ -546,12 +557,23 @@ public static class AttendanceLogSeeder
                         date,
                         cancellationToken))
                 {
-                    await CreateAttendanceLogs(
-                         context,
-                         attendanceDeviceId,
-                         deviceEmployee,
-                         date,
-                         cancellationToken);
+                    // نفس حارس الفرع الاعتيادي: لا تُنشئ سجلات بصمة
+                    // إذا كانت موجودة لهذا اليوم (يمنع التكرار عند
+                    // إعادة تشغيل المُولّد).
+                    if (!await HasAttendanceLogsAsync(
+                            context,
+                            attendanceDeviceId,
+                            deviceEmployee.DeviceEmployeeId,
+                            date,
+                            cancellationToken))
+                    {
+                        await CreateAttendanceLogs(
+                             context,
+                             attendanceDeviceId,
+                             deviceEmployee,
+                             date,
+                             cancellationToken);
+                    }
                     continue;
                 }
 

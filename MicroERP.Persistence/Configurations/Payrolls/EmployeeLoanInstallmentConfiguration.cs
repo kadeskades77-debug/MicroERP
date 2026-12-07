@@ -28,6 +28,12 @@ namespace MicroERP.Persistence.Configurations.Payrolls
             builder.Property(x => x.Amount)
                 .HasPrecision(18, 2);
 
+            // G6 D4a: payroll-collected amount for this row
+            // (NOT NULL DEFAULT 0; backfill = Amount WHERE Status = Paid).
+            builder.Property(x => x.CollectedAmount)
+                .HasPrecision(18, 2)
+                .HasDefaultValue(0m);
+
 
             // =========================================================
             // Status

@@ -17,17 +17,20 @@ public class PositionService : IPositionService
 {
     private readonly IApplicationDbContext _context;
     private readonly IPositionQueries _positionQueries;
+    private readonly IPositionAssignmentLock _positionLock;
     private readonly IAuditService _auditService;
     private readonly INotificationService _notificationService;
 
     public PositionService(
         IApplicationDbContext context,
         IPositionQueries positionQueries,
+        IPositionAssignmentLock positionLock,
         IAuditService auditService,
         INotificationService notificationService)
     {
         _context = context;
         _positionQueries = positionQueries;
+        _positionLock = positionLock;
         _auditService = auditService;
         _notificationService = notificationService;
     }
@@ -214,6 +217,62 @@ public class PositionService : IPositionService
                 return Result.Failure(
                     "Position not found.");
 
+            var policyChanging =
+                dto.AssignmentType.HasValue &&
+                dto.AssignmentType.Value !=
+                    position.AssignmentType;
+
+            if (!policyChanging)
+            {
+                return await ApplyUpdateAsync(
+                    position,
+                    dto,
+                    cancellationToken);
+            }
+
+            return await _positionLock.ExecuteAsync(
+                id,
+                null,
+                async scope =>
+                {
+                    if (!scope.HasPosition)
+                    {
+                        return Result.Failure(
+                            "Position not found.");
+                    }
+
+                    var lockedPosition =
+                        await _positionQueries
+                            .GetByIdAsync(
+                                id,
+                                cancellationToken);
+
+                    if (lockedPosition is null)
+                    {
+                        return Result.Failure(
+                            "Position not found.");
+                    }
+
+                    return await ApplyUpdateAsync(
+                        lockedPosition,
+                        dto,
+                        cancellationToken);
+                },
+                cancellationToken);
+        }
+        catch (Exception)
+        {
+            return Result.Failure(
+                "An unexpected error occurred.");
+        }
+    }
+
+    private async Task<Result> ApplyUpdateAsync(
+        Position position,
+        UpdatePositionDto dto,
+        CancellationToken cancellationToken)
+    {
+        {
             var oldValues = new
             {
                 position.Code,
@@ -234,7 +293,7 @@ public class PositionService : IPositionService
                         StringComparison.OrdinalIgnoreCase) &&
                     await _positionQueries.CodeExistsAsync(
                         code,
-                        id,
+                        position.Id,
                         cancellationToken))
                 {
                     return Result.Failure(
@@ -271,7 +330,7 @@ public class PositionService : IPositionService
                         await _context.Employees
                             .CountAsync(
                                 x =>
-                                    x.PositionId == id,
+                                    x.PositionId == position.Id,
                                 cancellationToken);
 
                     if (employeeCount > 1)
@@ -279,7 +338,7 @@ public class PositionService : IPositionService
                         var departments =
                             await _context.Employees
                                 .Where(
-                                    x => x.PositionId == id)
+                                    x => x.PositionId == position.Id)
                                 .GroupBy(
                                     x => x.DepartmentId)
                                 .Select(
@@ -317,7 +376,7 @@ public class PositionService : IPositionService
                         await _context.Employees
                             .CountAsync(
                                 x =>
-                                    x.PositionId == id,
+                                    x.PositionId == position.Id,
                                 cancellationToken);
 
                     if (employeeCount > 1)
@@ -355,11 +414,6 @@ public class PositionService : IPositionService
             return Result.Succeeded(
                 "Position updated successfully.");
         }
-        catch (Exception)
-        {
-            return Result.Failure(
-                "An unexpected error occurred.");
-        }
     }
 
     public async Task<Result> DeleteAsync(int id,
@@ -376,31 +430,66 @@ public class PositionService : IPositionService
                 return Result.Failure(
                     "Position not found.");
 
-            if (await _positionQueries.HasEmployeesAsync(
+            object? capturedOldValues = null;
+
+            var result =
+                await _positionLock.ExecuteAsync(
                     id,
-                    cancellationToken))
-            {
-                return Result.Failure(
-                    "Cannot delete a position assigned to employees.");
-            }
+                    null,
+                    async scope =>
+                    {
+                        if (!scope.HasPosition)
+                        {
+                            return Result.Failure(
+                                "Position not found.");
+                        }
 
-            var oldValues = new
-            {
-                position.IsActive,
-                position.IsDeleted
-            };
+                        if (await _positionQueries
+                                .HasEmployeesAsync(
+                                    id,
+                                    cancellationToken))
+                        {
+                            return Result.Failure(
+                                "Cannot delete a position assigned to employees.");
+                        }
 
-            position.IsDeleted = true;
-            position.IsActive = false;
+                        var lockedPosition =
+                            await _positionQueries
+                                .GetByIdAsync(
+                                    id,
+                                    cancellationToken);
 
-            await _context.SaveChangesAsync(
-                cancellationToken);
+                        if (lockedPosition is null)
+                        {
+                            return Result.Failure(
+                                "Position not found.");
+                        }
+
+                        capturedOldValues = new
+                        {
+                            lockedPosition.IsActive,
+                            lockedPosition.IsDeleted
+                        };
+
+                        lockedPosition.IsDeleted = true;
+                        lockedPosition.IsActive = false;
+
+                        await _context.SaveChangesAsync(
+                            cancellationToken);
+
+                        return Result.Succeeded(
+                            "Position deleted successfully.");
+                    },
+                    cancellationToken);
+
+            if (!result.Success)
+                return result;
 
             await _auditService.LogAsync(
                 AuditActions.Delete,
                 nameof(Position),
                 position.Id.ToString(),
-                oldValues,
+                capturedOldValues,
                 new
                 {
                     position.IsActive,
@@ -498,63 +587,108 @@ public class PositionService : IPositionService
                 return Result.Failure(
                     "Employee not found.");
 
-            var alreadyAssigned =
-                await _positionQueries
-                    .EmployeeAssignedToPositionAsync(
-                        employeeId,
-                        positionId,
-                        cancellationToken);
+            int? oldPositionId = null;
 
-            if (alreadyAssigned)
-            {
-                return Result.Failure(
-                    "Employee is already assigned to this position.");
-            }
-
-            switch (position.AssignmentType)
-            {
-                case PositionAssignmentType.SinglePerDepartment:
-
-                    var existsInDepartment =
-                        await _positionQueries
-                            .PositionAlreadyAssignedInDepartmentAsync(
-                                positionId,
-                                employee.DepartmentId,
-                                employeeId,
-                                cancellationToken);
-
-                    if (existsInDepartment)
+            var result =
+                await _positionLock.ExecuteAsync(
+                    positionId,
+                    employeeId,
+                    async scope =>
                     {
-                        return Result.Failure(
-                            "This position is already assigned to another employee in the same department.");
-                    }
+                        if (!scope.HasPosition)
+                        {
+                            return Result.Failure(
+                                "Position not found.");
+                        }
 
-                    break;
+                        if (scope.Employee is null)
+                        {
+                            return Result.Failure(
+                                "Employee not found.");
+                        }
 
-                case PositionAssignmentType.SingleCompanyWide:
+                        var alreadyAssigned =
+                            await _positionQueries
+                                .EmployeeAssignedToPositionAsync(
+                                    employeeId,
+                                    positionId,
+                                    cancellationToken);
 
-                    var existsCompanyWide =
-                        await _positionQueries
-                            .PositionAlreadyAssignedCompanyWideAsync(
-                                positionId,
-                                employeeId,
-                                cancellationToken);
+                        if (alreadyAssigned)
+                        {
+                            return Result.Failure(
+                                "Employee is already assigned to this position.");
+                        }
 
-                    if (existsCompanyWide)
-                    {
-                        return Result.Failure(
-                            "This position is already assigned to another employee.");
-                    }
+                        switch (scope
+                            .AssignmentType!.Value)
+                        {
+                            case PositionAssignmentType.SinglePerDepartment:
 
-                    break;
-            }
+                                var existsInDepartment =
+                                    await _positionQueries
+                                        .PositionAlreadyAssignedInDepartmentAsync(
+                                            positionId,
+                                            scope.Employee
+                                                .DepartmentId,
+                                            employeeId,
+                                            cancellationToken);
 
-            var oldPositionId = employee.PositionId;
+                                if (existsInDepartment)
+                                {
+                                    return Result.Failure(
+                                        "This position is already assigned to another employee in the same department.");
+                                }
 
-            employee.PositionId = positionId;
+                                break;
 
-            await _context.SaveChangesAsync(
-                cancellationToken);
+                            case PositionAssignmentType.SingleCompanyWide:
+
+                                var existsCompanyWide =
+                                    await _positionQueries
+                                        .PositionAlreadyAssignedCompanyWideAsync(
+                                            positionId,
+                                            employeeId,
+                                            cancellationToken);
+
+                                if (existsCompanyWide)
+                                {
+                                    return Result.Failure(
+                                        "This position is already assigned to another employee.");
+                                }
+
+                                break;
+                        }
+
+                        var freshEmployee =
+                            await _context.Employees
+                                .FirstOrDefaultAsync(
+                                    x =>
+                                        x.Id == employeeId,
+                                    cancellationToken);
+
+                        if (freshEmployee is null)
+                        {
+                            return Result.Failure(
+                                "Employee not found.");
+                        }
+
+                        oldPositionId =
+                            freshEmployee.PositionId;
+
+                        freshEmployee.PositionId =
+                            positionId;
+
+                        await _context.SaveChangesAsync(
+                            cancellationToken);
+
+                        return Result.Succeeded(
+                            "Employee assigned to position successfully.");
+                    },
+                    cancellationToken);
+
+            if (!result.Success)
+                return result;
 
             await _auditService.LogAsync(
                 AuditActions.Update,
@@ -566,7 +700,7 @@ public class PositionService : IPositionService
                 },
                 new
                 {
-                    PositionId = employee.PositionId
+                    PositionId = positionId
                 },
                 cancellationToken);
 

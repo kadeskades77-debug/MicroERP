@@ -8,6 +8,8 @@ public class PayrollFilterDto
 
     public int? EmployeeId { get; set; }
 
+    public int? DepartmentId { get; set; }
+
     public PayrollStatus? Status { get; set; }
 
     public int PageNumber { get; set; } = 1;

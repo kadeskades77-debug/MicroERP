@@ -13,6 +13,8 @@ namespace MicroERP.Domin.Entities.Policies
         public bool AllowNegativeBalance { get; set; }
 
         public int MaxNegativeDays { get; set; }
+
+        public int MaximumDaysPerRequest { get; set; }
         // هل هذه الإجازة تحتاج رصيد موظف؟
         public bool RequiresBalance { get; set; }
     }

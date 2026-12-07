@@ -8,9 +8,15 @@ namespace MicroERP.Infrastructure.Identity;
 
 public static class IdentitySeeder
 {
+    // Roles are seeded in every environment (authorization depends on them).
+    // The default administrator account is seeded only when
+    // seedDefaultAdmin is true (Development). Production must provision its
+    // own administrator explicitly; a hardcoded bootstrap password must
+    // never be created there.
     public static async Task SeedAsync(
         UserManager<ApplicationUser> userManager,
-        RoleManager<ApplicationRole> roleManager)
+        RoleManager<ApplicationRole> roleManager,
+        bool seedDefaultAdmin = true)
     {
         string[] roles =
         {
@@ -36,6 +42,11 @@ public static class IdentitySeeder
                 });
             }
         }
+        if (!seedDefaultAdmin)
+        {
+            return;
+        }
+
         //==============================
         const string email = "admin@microerp.com";
 

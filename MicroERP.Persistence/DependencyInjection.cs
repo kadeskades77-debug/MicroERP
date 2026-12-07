@@ -10,6 +10,7 @@ using MicroERP.Application.Features.Employees.Interfaces;
 using MicroERP.Application.Features.Leaves.EmployeeLeaveBalances.Interfaces;
 using MicroERP.Application.Features.Leaves.EmployeeLeaves.Interfaces;
 using MicroERP.Application.Features.Leaves.EmployeeSpecialLeaves.Interfaces;
+using MicroERP.Application.Features.Leaves.LeaveCarryForwards.Interfaces;
 using MicroERP.Application.Features.Notifications.Interfaces;
 using MicroERP.Application.Features.Notifications.Queries;
 using MicroERP.Application.Features.Payrolls.Adjustments.Interfaces;
@@ -41,6 +42,7 @@ public static class DependencyInjection
         services.AddScoped<IPermissionGroupService, PermissionGroupService>();
         services.AddScoped<PermissionSeeder>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
+        services.AddScoped<IPositionAssignmentLock, PositionAssignmentLock>();
         services.AddScoped<IDepartmentQueries, DepartmentQueries>();
         services.AddScoped<IEmployeeQueries, EmployeeQueries>();
         services.AddScoped<IWorkScheduleQueries, WorkScheduleQueries>();
@@ -50,6 +52,7 @@ public static class DependencyInjection
         services.AddScoped<IEmployeeLeaveQueries, EmployeeLeaveQueries>();
         services.AddScoped<IEmployeeSpecialLeaveQueries, EmployeeSpecialLeaveQueries>();
         services.AddScoped<IEmployeeLeaveBalanceQueries, EmployeeLeaveBalanceQueries>();
+        services.AddScoped<ILeaveCarryForwardQueries, LeaveCarryForwardQueries>();
         services.AddScoped<IAttendanceQueries,AttendanceQueries>();
         services.AddScoped<IAttendanceDeviceQueries,AttendanceDeviceQueries>();
         services.AddScoped<IHolidayQueries, HolidayQueries>();

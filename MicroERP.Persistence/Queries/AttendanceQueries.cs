@@ -525,7 +525,11 @@ public class AttendanceQueries : IAttendanceQueries
             {
                 x.Employee.DepartmentId,
                 DepartmentName =
-                    x.Employee.Department.NameAr
+                    x.Employee.Department.NameAr,
+                DepartmentNameAr =
+                    x.Employee.Department.NameAr,
+                DepartmentNameEn =
+                    x.Employee.Department.NameEn
             })
             .Select(x => new DepartmentAttendanceDashboardDto
             {
@@ -534,6 +538,12 @@ public class AttendanceQueries : IAttendanceQueries
 
                 DepartmentName =
                     x.Key.DepartmentName,
+
+                DepartmentNameAr =
+                    x.Key.DepartmentNameAr,
+
+                DepartmentNameEn =
+                    x.Key.DepartmentNameEn,
 
 
                 TotalEmployees =
@@ -971,6 +981,12 @@ public class AttendanceQueries : IAttendanceQueries
                     x.Employee.User.FullName,
 
                 DepartmentName =
+                    x.Employee.Department.NameAr,
+
+                DepartmentNameEn =
+                    x.Employee.Department.NameEn,
+
+                DepartmentNameAr =
                     x.Employee.Department.NameAr
             })
             .Select(x => new TopPerformanceEmployeeDto
@@ -985,6 +1001,14 @@ public class AttendanceQueries : IAttendanceQueries
 
                 DepartmentName =
                     x.Key.DepartmentName,
+
+
+                DepartmentNameEn =
+                    x.Key.DepartmentNameEn,
+
+
+                DepartmentNameAr =
+                    x.Key.DepartmentNameAr,
 
 
 

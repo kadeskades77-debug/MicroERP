@@ -36,17 +36,30 @@ public class UserPermissionController : BaseApiController
                 cancellationToken));
     }
 
-    [HttpGet("{userId}/effective")]
-    [Authorize(Policy = IdentityPermissions.User.View)]
-    public async Task<IActionResult> GetEffectivePermissions(
-        string userId,
-        CancellationToken cancellationToken)
-    {
-        return HandleResult(
-            await _authorizationManager.GetEffectivePermissionsDetailsAsync(
-                userId,
-                cancellationToken));
-    }
+        [HttpGet("{userId}/effective")]
+        [Authorize(Policy = IdentityPermissions.User.View)]
+        public async Task<IActionResult> GetEffectivePermissions(
+            string userId,
+            CancellationToken cancellationToken)
+        {
+            return HandleResult(
+                await _authorizationManager.GetEffectivePermissionsDetailsAsync(
+                    userId,
+                    cancellationToken));
+        }
+
+        [HttpGet("{userId}/groups/effective")]
+        [Authorize(Policy = IdentityPermissions.User.View)]
+        public async Task<IActionResult> GetEffectivePermissionGroups(
+            string userId,
+            CancellationToken cancellationToken)
+        {
+            return HandleResult(
+                await _authorizationManager.GetEffectivePermissionGroupsAsync(
+                    userId,
+                    cancellationToken));
+        }
+
 
     [HttpPut]
     [Authorize(Policy = RolePermissionPermissions.UserPermissionGroup.Replace)]

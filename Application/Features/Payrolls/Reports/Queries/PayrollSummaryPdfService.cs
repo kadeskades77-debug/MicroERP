@@ -33,9 +33,15 @@ namespace MicroERP.Application.Features.Payrolls.Reports.Queries
                     "Payroll summary was not found.");
             }
 
-            var data = result.Data;
+        var data = result.Data;
 
-            var document =
+        if (data.Payrolls.Count == 0)
+        {
+            throw new InvalidOperationException(
+                "No payroll records found.");
+        }
+
+        var document =
                 Document.Create(container =>
                 {
                     container.Page(page =>

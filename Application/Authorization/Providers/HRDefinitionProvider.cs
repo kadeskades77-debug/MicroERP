@@ -27,6 +27,12 @@ public class HRDefinitionProvider
             isSystem: true),
 
         new(
+            key: "EmployeeBankAccount",
+            name: "Employee Bank Accounts",
+            description: "Employee Bank Account Management",
+            isSystem: true),
+
+        new(
             key: "Department",
             name: "Departments",
             description: "Department Management",
@@ -54,6 +60,12 @@ public class HRDefinitionProvider
             key: "EmployeeLeaveBalance",
             name: "Employee Leave Balances",
             description: "Employee Leave Balance Management",
+            isSystem: true),
+
+        new(
+            key: "LeaveBalance",
+            name: "Leave Balances",
+            description: "Leave Balance Management",
             isSystem: true),
 
         new(
@@ -129,6 +141,12 @@ public class HRDefinitionProvider
             isSystem: true),
 
         new(
+            key: "OvertimePolicy",
+            name: "Overtime Policies",
+            description: "Overtime Policy Management",
+            isSystem: true),
+
+        new(
             key: "Payroll",
             name: "Payroll",
             description: "Payroll Management",
@@ -147,9 +165,21 @@ public class HRDefinitionProvider
             isSystem: true),
 
         new(
+            key: "BankDetails",
+            name: "Bank Details",
+            description: "Full Employee Bank Detail Access In Payroll Reports",
+            isSystem: true),
+
+        new(
             key: "PayrollLoan",
             name: "Payroll Loans",
             description: "Payroll Loan Management",
+            isSystem: true),
+
+        new(
+            key: "PayrollPolicy",
+            name: "Payroll Policies",
+            description: "Payroll Policy Management",
             isSystem: true),
 
         new(
@@ -216,6 +246,35 @@ public class HRDefinitionProvider
             HRPermissions.EmployeeSalary.Update,
             "Update Employee Salary",
             "Allows updating employee salaries.");
+
+
+        // =========================================================
+        // Employee Bank Account
+        // =========================================================
+
+        yield return new(
+            "EmployeeBankAccount",
+            HRPermissions.EmployeeBankAccount.View,
+            "View Employee Bank Accounts",
+            "Allows viewing employee bank accounts.");
+
+        yield return new(
+            "EmployeeBankAccount",
+            HRPermissions.EmployeeBankAccount.Create,
+            "Create Employee Bank Account",
+            "Allows creating employee bank accounts.");
+
+        yield return new(
+            "EmployeeBankAccount",
+            HRPermissions.EmployeeBankAccount.Update,
+            "Update Employee Bank Account",
+            "Allows updating employee bank accounts.");
+
+        yield return new(
+            "EmployeeBankAccount",
+            HRPermissions.EmployeeBankAccount.Delete,
+            "Delete Employee Bank Account",
+            "Allows deleting employee bank accounts.");
 
 
         // =========================================================
@@ -343,6 +402,17 @@ public class HRDefinitionProvider
             HRPermissions.EmployeeLeaveBalance.Delete,
             "Delete Employee Leave Balance",
             "Allows deleting employee leave balances.");
+
+
+        // =========================================================
+        // Leave Balance
+        // =========================================================
+
+        yield return new(
+            "LeaveBalance",
+            HRPermissions.LeaveBalance.CarryForward.Approve,
+            "Approve Leave Carry-Forward",
+            "Allows approving employee leave carry-forward records.");
 
 
         // =========================================================
@@ -652,6 +722,35 @@ public class HRDefinitionProvider
 
 
         // =========================================================
+        // Overtime Policy
+        // =========================================================
+
+        yield return new(
+            "OvertimePolicy",
+            HRPermissions.OvertimePolicy.View,
+            "View Overtime Policies",
+            "Allows viewing overtime policies.");
+
+        yield return new(
+            "OvertimePolicy",
+            HRPermissions.OvertimePolicy.Create,
+            "Create Overtime Policy",
+            "Allows creating overtime policies.");
+
+        yield return new(
+            "OvertimePolicy",
+            HRPermissions.OvertimePolicy.Update,
+            "Update Overtime Policy",
+            "Allows updating overtime policies.");
+
+        yield return new(
+            "OvertimePolicy",
+            HRPermissions.OvertimePolicy.Delete,
+            "Delete Overtime Policy",
+            "Allows deleting overtime policies.");
+
+
+        // =========================================================
         // Payroll
         // =========================================================
 
@@ -709,6 +808,23 @@ public class HRDefinitionProvider
 
 
         // =========================================================
+        // Bank Details
+        // =========================================================
+
+        yield return new(
+            "BankDetails",
+            HRPermissions.PayrollBankDetails.View,
+            "View Bank Details",
+            "Allows viewing full employee bank details in payroll reports.");
+
+        yield return new(
+            "BankDetails",
+            HRPermissions.PayrollBankDetails.Export,
+            "Export Bank Details",
+            "Allows exporting full employee bank details in payroll files.");
+
+
+        // =========================================================
         // Payroll Loan
         // =========================================================
 
@@ -747,6 +863,41 @@ public class HRDefinitionProvider
             HRPermissions.PayrollLoan.Resume,
             "Resume Payroll Loan",
             "Allows resuming payroll loans.");
+
+        yield return new(
+            "PayrollLoan",
+            HRPermissions.PayrollLoan.Approve,
+            "Approve Payroll Loan",
+            "Allows approving early repayment requests.");
+
+
+        // =========================================================
+        // Payroll Policy
+        // =========================================================
+
+        yield return new(
+            "PayrollPolicy",
+            HRPermissions.PayrollPolicy.View,
+            "View Payroll Policies",
+            "Allows viewing payroll policies.");
+
+        yield return new(
+            "PayrollPolicy",
+            HRPermissions.PayrollPolicy.Create,
+            "Create Payroll Policy",
+            "Allows creating payroll policies.");
+
+        yield return new(
+            "PayrollPolicy",
+            HRPermissions.PayrollPolicy.Update,
+            "Update Payroll Policy",
+            "Allows updating payroll policies.");
+
+        yield return new(
+            "PayrollPolicy",
+            HRPermissions.PayrollPolicy.Delete,
+            "Delete Payroll Policy",
+            "Allows deleting payroll policies.");
 
 
         // =========================================================

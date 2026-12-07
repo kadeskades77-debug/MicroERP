@@ -53,6 +53,29 @@ public class PayrollAdjustmentQueries
             query = query.Where(
                 x => x.PayrollPeriodId == filter.PayrollPeriodId.Value);
         }
+        else
+        {
+            // Year / PeriodStatus are only applied when no specific period is
+            // requested: an explicit PayrollPeriodId takes precedence over the
+            // broader period-scope selectors.
+            if (filter.Year.HasValue)
+            {
+                query = query.Where(
+                    x => x.PayrollPeriod.Year == filter.Year.Value);
+            }
+
+            if (filter.PeriodStatus.HasValue)
+            {
+                query = query.Where(
+                    x => x.PayrollPeriod.Status == filter.PeriodStatus.Value);
+            }
+        }
+
+        if (filter.DepartmentId.HasValue)
+        {
+            query = query.Where(
+                x => x.Employee.DepartmentId == filter.DepartmentId.Value);
+        }
 
         if (filter.Type.HasValue)
         {
@@ -64,6 +87,13 @@ public class PayrollAdjustmentQueries
         {
             query = query.Where(
                 x => x.IsApplied == filter.IsApplied.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.Search))
+        {
+            var term = filter.Search.Trim().ToLower();
+            query = query.Where(
+                x => x.Title.ToLower().Contains(term));
         }
 
 

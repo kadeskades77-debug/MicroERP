@@ -11,6 +11,7 @@ public class JobVacancyListDto
     public VacancyStatus Status { get; set; }
     public EmploymentType EmploymentType { get; set; }
     public int NumberOfOpenings { get; set; }
+    public DateTime? ExpiresOn { get; set; }
     public string? DepartmentName { get; set; }
     public string? PositionName { get; set; }
     public bool IsActive { get; set; }

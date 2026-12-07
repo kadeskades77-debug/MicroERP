@@ -16,8 +16,6 @@ public static class RecruitmentAuditActions
 
     public const string Withdraw = nameof(Withdraw);
 
-    public const string ChangeStatus = nameof(ChangeStatus);
-
     public const string InterviewRescheduled =
         nameof(InterviewRescheduled);
 

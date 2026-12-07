@@ -13,7 +13,14 @@ namespace MicroERP.Persistence.Configurations
         public void Configure(
             EntityTypeBuilder<EmployeeBankAccount> builder)
         {
-            builder.ToTable("EmployeeBankAccounts");
+            builder.ToTable(
+                "EmployeeBankAccounts",
+                t =>
+                {
+                    t.HasCheckConstraint(
+                        "CK_EmployeeBankAccounts_PrimaryRequiresActive",
+                        "[IsPrimary] = 0 OR ([IsActive] = 1 AND [IsDeleted] = 0)");
+                });
 
 
             builder.HasKey(x => x.Id);
@@ -49,14 +56,12 @@ namespace MicroERP.Persistence.Configurations
 
 
 
-            builder.HasIndex(x =>
-                new
-                {
-                    x.EmployeeId,
-                    x.IsPrimary
-                })
+            builder.HasIndex(x => x.EmployeeId)
+                .IsUnique()
+                .HasFilter(
+                    "[IsPrimary] = 1 AND [IsActive] = 1 AND [IsDeleted] = 0")
                 .HasDatabaseName(
-                    "IX_EmployeeBankAccounts_Primary");
+                    "UX_EmployeeBankAccounts_ActivePrimary");
 
 
 

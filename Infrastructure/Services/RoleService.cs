@@ -1,4 +1,5 @@
-﻿using MicroERP.Application.Common.DTOs;
+﻿using MicroERP.Application.Authorization.Permissions;
+using MicroERP.Application.Common.DTOs;
 using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.Audit.Interfaces;
@@ -97,6 +98,12 @@ public class RoleService : IRoleService
 
                 var name = dto.Name.Trim();
 
+                // Protected SuperAdmin roles are portal-managed
+                // (and seeded): they can never be created here.
+                if (SuperAdminKeys.IsProtectedRoleName(name))
+                    return Result.Failure(
+                        "SuperAdmin roles are managed by the SuperAdmin portal and cannot be created here.");
+
                 var normalizedName =
                     _roleManager.NormalizeKey(name);
 
@@ -186,6 +193,12 @@ public class RoleService : IRoleService
                 {
                     var name = dto.Name.Trim();
 
+                    // Protected SuperAdmin roles are portal-managed:
+                    // a role can never be renamed into a protected name.
+                    if (SuperAdminKeys.IsProtectedRoleName(name))
+                        return Result.Failure(
+                            "SuperAdmin roles are managed by the SuperAdmin portal and cannot be renamed here.");
+
                     var normalizedName =
                         _roleManager.NormalizeKey(name);
 
@@ -259,6 +272,12 @@ public class RoleService : IRoleService
                 if (role is null)
                     return Result.Failure(
                         "Role not found.");
+
+                // Protected SuperAdmin roles are portal-managed:
+                // they can never be deleted through the ordinary flow.
+                if (SuperAdminKeys.IsProtectedRoleName(role.Name))
+                    return Result.Failure(
+                        "SuperAdmin roles are managed by the SuperAdmin portal and cannot be deleted here.");
 
                 if (role.IsSystem)
                     return Result.Failure(

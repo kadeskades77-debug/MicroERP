@@ -4,8 +4,10 @@ using MicroERP.Application.Features.Audit.Interfaces;
 using MicroERP.Application.Features.Authorization.Auth.DTOs;
 using MicroERP.Application.Features.Authorization.Auth.Interfaces;
 using MicroERP.Application.Features.Employees.Interfaces;
+using MicroERP.Application.Features.Leaves.EmployeeLeaveBalances.Interfaces;
 using MicroERP.Application.Features.Notifications.DTOs;
 using MicroERP.Application.Features.Notifications.Interfaces;
+using MicroERP.Application.Features.Positions.Interfaces;
 using MicroERP.Application.Features.Recruitment.Hiring.Interfaces;
 using MicroERP.Application.Features.Recruitment.Applications.Interfaces;
 using MicroERP.Application.Features.Recruitment.JobVacancies.Interfaces;
@@ -13,42 +15,80 @@ using MicroERP.Domain.Audit;
 using MicroERP.Domin.Entities.Employees;
 using MicroERP.Domin.Entities.Recruitment;
 using MicroERP.Domin.Enums;
+using MicroERP.Domin.Identity;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace MicroERP.Application.Features.Recruitment.Hiring.Services;
 
 public class HiringService : IHiringService
 {
     private readonly IApplicationDbContext _context;
-    private readonly IUnitOfWork _unitOfWork;
+    private readonly IPositionAssignmentLock _positionLock;
     private readonly IJobApplicationQueries _jobApplicationQueries;
     private readonly IJobVacancyService _jobVacancyService;
     private readonly IEmployeeQueries _employeeQueries;
+    private readonly IPositionQueries _positionQueries;
+    private readonly ILeaveBalanceGenerator _leaveBalanceGenerator;
     private readonly IdentityService _authService;
     private readonly IAuditService _auditService;
     private readonly INotificationService _notificationService;
     private readonly ICurrentUserService _currentUser;
+    private readonly ILogger<HiringService> _logger;
 
     public HiringService(
         IApplicationDbContext context,
-        IUnitOfWork unitOfWork,
+        IPositionAssignmentLock positionLock,
         IJobApplicationQueries jobApplicationQueries,
         IJobVacancyService jobVacancyService,
         IEmployeeQueries employeeQueries,
+        IPositionQueries positionQueries,
+        ILeaveBalanceGenerator leaveBalanceGenerator,
         IdentityService authService,
         IAuditService auditService,
         INotificationService notificationService,
-        ICurrentUserService currentUser)
+        ICurrentUserService currentUser,
+        ILogger<HiringService> logger)
     {
         _context = context;
-        _unitOfWork = unitOfWork;
+        _positionLock = positionLock;
         _jobApplicationQueries = jobApplicationQueries;
         _jobVacancyService = jobVacancyService;
         _employeeQueries = employeeQueries;
+        _positionQueries = positionQueries;
+        _leaveBalanceGenerator = leaveBalanceGenerator;
         _authService = authService;
         _auditService = auditService;
         _notificationService = notificationService;
         _currentUser = currentUser;
+        _logger = logger;
+    }
+
+    // TR_TRG_JobApplications_HiringCapacity rejects over-capacity hires
+    // with SQL error 50001 (migration 20261011120000). Message aligned
+    // with the application-level C2 capacity gate for consistency.
+    private const int HiringCapacityTriggerErrorNumber = 50001;
+
+    private const string HiringCapacityExceededMessage =
+        "No available openings remain for this vacancy.";
+
+    private static bool IsSqlTriggerRejection(
+        Exception exception,
+        int errorNumber)
+    {
+        for (Exception? current = exception;
+             current is not null;
+             current = current.InnerException)
+        {
+            if (current is SqlException sqlException &&
+                sqlException.Number == errorNumber)
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     public async Task<Result> HireAsync(
@@ -56,6 +96,7 @@ public class HiringService : IHiringService
         CancellationToken cancellationToken = default)
     {
         string? createdUserId = null;
+        int? vacancyId = null;
 
         try
         {
@@ -111,6 +152,8 @@ public class HiringService : IHiringService
                 return Result.Failure(
                     "Job vacancy not found.");
 
+            vacancyId = vacancy.Id;
+
             var hiredCount =
                 await _context.JobApplications
                     .CountAsync(
@@ -151,6 +194,58 @@ public class HiringService : IHiringService
                 return Result.Failure(
                     "Phone already exists.");
 
+            var position =
+                await _positionQueries.GetByIdAsync(
+                    vacancy.PositionId,
+                    cancellationToken);
+
+            if (position is null)
+                return Result.Failure(
+                    "Position not found.");
+
+            switch (position.AssignmentType)
+            {
+                case PositionAssignmentType
+                    .SinglePerDepartment:
+
+                    var existsInDepartment =
+                        await _positionQueries
+                            .PositionAlreadyAssignedInDepartmentAsync(
+                                position.Id,
+                                vacancy.DepartmentId,
+                                0,
+                                cancellationToken);
+
+                    if (existsInDepartment)
+                    {
+                        return Result.Failure(
+                            "This position is already " +
+                            "assigned to another employee " +
+                            "in the same department.");
+                    }
+
+                    break;
+
+                case PositionAssignmentType
+                    .SingleCompanyWide:
+
+                    var existsCompanyWide =
+                        await _positionQueries
+                            .PositionAlreadyAssignedCompanyWideAsync(
+                                position.Id,
+                                0,
+                                cancellationToken);
+
+                    if (existsCompanyWide)
+                    {
+                        return Result.Failure(
+                            "This position is already " +
+                            "assigned to another employee.");
+                    }
+
+                    break;
+            }
+
             var oldStatus = application.Status;
 
             HireOutcome outcome;
@@ -158,9 +253,61 @@ public class HiringService : IHiringService
             try
             {
                 outcome =
-                    await _unitOfWork.ExecuteAsync(
-                    async () =>
+                    await _positionLock.ExecuteAsync(
+                    vacancy.PositionId,
+                    null,
+                    async scope =>
                     {
+                        if (!scope.HasPosition)
+                        {
+                            throw new InvalidOperationException(
+                                "Position not found.");
+                        }
+
+                        switch (scope
+                            .AssignmentType!.Value)
+                        {
+                            case PositionAssignmentType
+                                .SinglePerDepartment:
+
+                                var lockedExistsInDepartment =
+                                    await _positionQueries
+                                        .PositionAlreadyAssignedInDepartmentAsync(
+                                            scope.PositionId,
+                                            vacancy.DepartmentId,
+                                            0,
+                                            cancellationToken);
+
+                                if (lockedExistsInDepartment)
+                                {
+                                    throw new InvalidOperationException(
+                                        "This position is already " +
+                                        "assigned to another employee " +
+                                        "in the same department.");
+                                }
+
+                                break;
+
+                            case PositionAssignmentType
+                                .SingleCompanyWide:
+
+                                var lockedExistsCompanyWide =
+                                    await _positionQueries
+                                        .PositionAlreadyAssignedCompanyWideAsync(
+                                            scope.PositionId,
+                                            0,
+                                            cancellationToken);
+
+                                if (lockedExistsCompanyWide)
+                                {
+                                    throw new InvalidOperationException(
+                                        "This position is already " +
+                                        "assigned to another employee.");
+                                }
+
+                                break;
+                        }
+
                         var freshStatus =
                             await _context.JobApplications
                                 .Where(x =>
@@ -176,6 +323,25 @@ public class HiringService : IHiringService
                             throw new InvalidOperationException(
                                 "Only applications with an " +
                                 "accepted offer can be hired.");
+                        }
+
+                        var lockedHiredCount =
+                            await _context.JobApplications
+                                .CountAsync(
+                                    x =>
+                                        x.JobVacancyId ==
+                                            vacancy.Id &&
+                                        x.Status ==
+                                            ApplicationStatus
+                                                .Hired,
+                                    cancellationToken);
+
+                        if (lockedHiredCount >=
+                            vacancy.NumberOfOpenings)
+                        {
+                            throw new InvalidOperationException(
+                                "No available openings remain " +
+                                "for this vacancy.");
                         }
 
                         string effectiveUserId;
@@ -252,8 +418,52 @@ public class HiringService : IHiringService
 
                         _context.Employees.Add(employee);
 
+                        var employeeGroup =
+                            await _context.PermissionGroups
+                                .FirstOrDefaultAsync(
+                                    x => x.Key == "Employee",
+                                    cancellationToken);
+
+                        if (employeeGroup is null)
+                        {
+                            throw new InvalidOperationException(
+                                "Employee permission group " +
+                                "not found.");
+                        }
+
+                        var assignmentExists =
+                            await _context
+                                .UserPermissionAssignments
+                                .AnyAsync(
+                                    x =>
+                                        x.UserId ==
+                                            effectiveUserId &&
+                                        x.PermissionGroupId ==
+                                            employeeGroup.Id,
+                                    cancellationToken);
+
+                        if (!assignmentExists)
+                        {
+                            _context
+                                .UserPermissionAssignments
+                                .Add(
+                                    new UserPermissionAssignment
+                                    {
+                                        UserId =
+                                            effectiveUserId,
+                                        PermissionGroupId =
+                                            employeeGroup.Id
+                                    });
+                        }
+
                         await _context.SaveChangesAsync(
                             cancellationToken);
+
+                        await _leaveBalanceGenerator
+                            .GenerateForEmployeeAsync(
+                                employee.Id,
+                                DateTime.UtcNow.Year,
+                                cancellationToken);
 
                         candidate.UserId = effectiveUserId;
 
@@ -393,6 +603,28 @@ public class HiringService : IHiringService
 
                 return Result.Failure(ex.Message);
             }
+            catch (Exception ex) when (
+                IsSqlTriggerRejection(
+                    ex, HiringCapacityTriggerErrorNumber))
+            {
+                await TryDeleteCreatedUserAsync(
+                    createdUserId);
+
+                _logger.LogWarning(
+                    ex,
+                    "Hiring capacity trigger rejected hire " +
+                    "(SqlError {ErrorNumber}). " +
+                    "JobApplicationId={JobApplicationId}, " +
+                    "JobVacancyId={JobVacancyId}, " +
+                    "UserId={UserId}",
+                    HiringCapacityTriggerErrorNumber,
+                    jobApplicationId,
+                    vacancyId,
+                    _currentUser.UserId);
+
+                return Result.Failure(
+                    HiringCapacityExceededMessage);
+            }
             catch (Exception)
             {
                 await TryDeleteCreatedUserAsync(
@@ -516,38 +748,82 @@ public class HiringService : IHiringService
                 .Distinct()
                 .ToList();
 
-            if (employeeIds.Count == 0)
-                return;
-
-            var teamUserIds =
-                await _context.Employees
-                    .AsNoTracking()
-                    .Where(x =>
-                        employeeIds.Contains(x.Id) &&
-                        x.UserId != null)
-                    .Select(x => x.UserId)
-                    .Distinct()
-                    .ToListAsync(cancellationToken);
-
-            foreach (var teamUserId in teamUserIds)
+            if (employeeIds.Count > 0)
             {
-                await _notificationService.CreateAsync(
-                    new CreateNotificationDto
-                    {
-                        RecipientUserId = teamUserId!,
-                        Title = "Candidate Hired",
-                        Message =
-                            $"'{candidate.FullName}' has " +
-                            $"been hired for the vacancy " +
-                            $"'{vacancy.TitleEn}'.",
-                        Type = NotificationType.Info,
-                        Priority =
-                            NotificationPriority.Normal,
-                        Module = "Recruitment",
-                        EntityType = nameof(JobApplication),
-                        EntityId = application.Id
-                    },
-                    cancellationToken);
+                var teamUserIds =
+                    await _context.Employees
+                        .AsNoTracking()
+                        .Where(x =>
+                            employeeIds.Contains(x.Id) &&
+                            x.UserId != null)
+                        .Select(x => x.UserId)
+                        .Distinct()
+                        .ToListAsync(cancellationToken);
+
+                foreach (var teamUserId in teamUserIds)
+                {
+                    await _notificationService.CreateAsync(
+                        new CreateNotificationDto
+                        {
+                            RecipientUserId = teamUserId!,
+                            Title = "Candidate Hired",
+                            Message =
+                                $"'{candidate.FullName}' has " +
+                                $"been hired for the vacancy " +
+                                $"'{vacancy.TitleEn}'.",
+                            Type = NotificationType.Info,
+                            Priority =
+                                NotificationPriority.Normal,
+                            Module = "Recruitment",
+                            EntityType =
+                                nameof(JobApplication),
+                            EntityId = application.Id
+                        },
+                        cancellationToken);
+                }
+            }
+
+            var department =
+                await _context.Departments
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(
+                        x =>
+                            x.Id == vacancy.DepartmentId,
+                        cancellationToken);
+
+            if (department?.ManagerEmployeeId is
+                    int managerId &&
+                managerId != outcome.EmployeeId)
+            {
+                var managerEmployee =
+                    await _employeeQueries.GetByIdAsync(
+                        managerId);
+
+                if (managerEmployee is not null &&
+                    !string.IsNullOrWhiteSpace(
+                        managerEmployee.UserId))
+                {
+                    await _notificationService.CreateAsync(
+                        new CreateNotificationDto
+                        {
+                            RecipientUserId =
+                                managerEmployee.UserId,
+                            Title = "New Employee Added",
+                            Message =
+                                $"A new employee, " +
+                                $"{candidate.FullName}, " +
+                                $"has been added to your " +
+                                $"department " +
+                                $"({department.NameEn}).",
+                            Type = NotificationType.Info,
+                            Priority =
+                                NotificationPriority.Normal,
+                            Module = "Employee",
+                            EntityType = "Employee",
+                            EntityId = outcome.EmployeeId
+                        },
+                        cancellationToken);
+                }
             }
         }
         catch

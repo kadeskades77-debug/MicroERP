@@ -35,6 +35,12 @@ public class PayrollStatisticsPdfService
 
         var data = result.Data;
 
+        if (data.EmployeesCount == 0)
+        {
+            throw new InvalidOperationException(
+                "No payroll records found.");
+        }
+
         var document =
             Document.Create(container =>
             {

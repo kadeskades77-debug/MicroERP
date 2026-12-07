@@ -251,7 +251,8 @@ namespace MicroERP.Application.Features.EmployeeEvaluations.Queries
                     filter.Year,
                     filter.Period,
                     filter.Month,
-                    filter.Quarter);
+                    filter.Quarter,
+                    filter.HalfYear);
 
 
             var rows =
@@ -596,7 +597,8 @@ namespace MicroERP.Application.Features.EmployeeEvaluations.Queries
                 int year,
                 EvaluationReportPeriod period,
                 int? month,
-                int? quarter)
+                int? quarter,
+                int? halfYear = null)
         {
             var rows =
                 new List<IReadOnlyList<object?>>
@@ -633,6 +635,17 @@ namespace MicroERP.Application.Features.EmployeeEvaluations.Queries
                     {
                     "Quarter",
                     quarter.Value
+                    });
+            }
+
+
+            if (halfYear.HasValue)
+            {
+                rows.Add(
+                    new object[]
+                    {
+                    "Half Year",
+                    halfYear.Value
                     });
             }
 

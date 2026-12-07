@@ -16,6 +16,8 @@ public class JobApplication : BaseEntity
 
     public string? CoverLetter { get; set; }
 
+    public string? Reference { get; set; }
+
     public ScreeningResult ScreeningResult { get; set; } = ScreeningResult.None;
 
     public string? ScreeningNotes { get; set; }

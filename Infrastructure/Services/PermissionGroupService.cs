@@ -1,4 +1,5 @@
 ﻿using MicroERP.Application.Authorization.Interfaces;
+using MicroERP.Application.Authorization.Permissions;
 using MicroERP.Application.Common.DTOs;
 using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Common.Models;
@@ -22,6 +23,7 @@ public class PermissionGroupService : IPermissionGroupService
     private readonly IAuditService _auditService;
     private readonly IPermissionGroupQueries _permissionGroupQueries;
     private readonly ICurrentUserService _currentUserService;
+    private readonly ISuperAdminResolver _superAdminResolver;
 
     public PermissionGroupService(
         IApplicationDbContext context,
@@ -29,6 +31,7 @@ public class PermissionGroupService : IPermissionGroupService
         IAuditService auditService,
         IPermissionGroupQueries permissionGroupQueries,
         ICurrentUserService currentUserService,
+        ISuperAdminResolver superAdminResolver,
         UserManager<ApplicationUser> userManager)
     {
         _context = context;
@@ -36,6 +39,7 @@ public class PermissionGroupService : IPermissionGroupService
         _auditService = auditService;
         _permissionGroupQueries = permissionGroupQueries;
         _currentUserService = currentUserService;
+        _superAdminResolver = superAdminResolver;
         _userManager = userManager;
     }
 
@@ -84,59 +88,128 @@ public class PermissionGroupService : IPermissionGroupService
      CreatePermissionGroupDto dto,
      CancellationToken cancellationToken = default)
     {
-        return await ExecuteInTransaction(async () =>
-        {
-            var name = dto.Name.Trim();
-            var key = dto.Key.Trim();
+        var createdGroupId = 0;
 
-            var existsName =
-                await _permissionGroupQueries.ExistsByNameAsync(
-                    name,
-                    cancellationToken);
-
-            if (existsName)
-                return Result.Failure(
-                    "Permission group name already exists.");
-
-            var existsKey =
-                await _permissionGroupQueries.ExistsByKeyAsync(
-                    key,
-                    cancellationToken);
-
-            if (existsKey)
-                return Result.Failure(
-                    "Permission group key already exists.");
-
-            var group = new PermissionGroup
+        return await ExecuteInTransaction(
+            async () =>
             {
-                Name = name,
-                Key = key,
-                Description = dto.Description?.Trim(),
-                IsSystem = false,
-                IsRequired = false
-            };
+                var name = dto.Name.Trim();
+                var key = dto.Key.Trim();
 
-            _context.PermissionGroups.Add(group);
-
-            await _auditService.LogAsync(
-                AuditActions.Create,
-                nameof(PermissionGroup),
-                group.Id.ToString(),
-                null,
-                new
+                // Protected SuperAdmin group keys are portal-managed:
+                // they can never be (re)created through the ordinary flow.
+                if (SuperAdminKeys.IsProtectedGroupKey(key))
                 {
-                    group.Key,
-                    group.Name,
-                    group.Description,
-                    group.IsSystem,
-                    group.IsRequired
-                },
-                cancellationToken);
+                    return Result.Failure(
+                        "SuperAdmin permission groups are managed by the SuperAdmin portal and cannot be created here.");
+                }
 
-            return Result.Succeeded(
-                "Permission group created successfully.");
+                var existsName =
+                    await _permissionGroupQueries.ExistsByNameAsync(
+                        name,
+                        cancellationToken);
 
-        }, cancellationToken);
+                if (existsName)
+                    return Result.Failure(
+                        "Permission group name already exists.");
+
+                var existsKey =
+                    await _permissionGroupQueries.ExistsByKeyAsync(
+                        key,
+                        cancellationToken);
+
+                if (existsKey)
+                    return Result.Failure(
+                        "Permission group key already exists.");
+
+                var group = new PermissionGroup
+                {
+                    Name = name,
+                    Key = key,
+                    Description = dto.Description?.Trim(),
+                    IsSystem = false,
+                    IsRequired = false
+                };
+
+                _context.PermissionGroups.Add(group);
+
+                // P3: persist inside the surrounding transaction so the new
+                // group id is real for both the role link and the audit
+                // payload (the audit stub does not flush the context).
+                await _context.SaveChangesAsync(cancellationToken);
+
+                createdGroupId = group.Id;
+
+                // P3: every newly created ordinary group is linked to the
+                // SuperAdmin Role within the SAME transaction. The protected
+                // key guard above already excluded every protected group.
+                var linkedRoles = new List<string>();
+
+                var superAdminRole =
+                    await _context.Roles
+                        .FirstOrDefaultAsync(
+                            x =>
+                                x.NormalizedName ==
+                                SuperAdminKeys.Role.ToUpperInvariant(),
+                            cancellationToken);
+
+                if (superAdminRole is not null)
+                {
+                    var linkExists =
+                        await _context.RolePermissionGroups
+                            .AnyAsync(
+                                x =>
+                                    x.RoleId ==
+                                        superAdminRole.Id &&
+                                    x.PermissionGroupId ==
+                                        group.Id,
+                                cancellationToken);
+
+                    if (!linkExists)
+                    {
+                        _context.RolePermissionGroups.Add(
+                            new RolePermissionGroup
+                            {
+                                RoleId = superAdminRole.Id,
+                                PermissionGroupId = group.Id
+                            });
+
+                        linkedRoles.Add(SuperAdminKeys.Role);
+                    }
+                }
+
+                await _auditService.LogAsync(
+                    AuditActions.Create,
+                    nameof(PermissionGroup),
+                    group.Id.ToString(),
+                    null,
+                    new
+                    {
+                        group.Key,
+                        group.Name,
+                        group.Description,
+                        group.IsSystem,
+                        group.IsRequired,
+                        LinkedRoles = linkedRoles
+                    },
+                    cancellationToken);
+
+                return Result.Succeeded(
+                    "Permission group created successfully.");
+
+            },
+            cancellationToken,
+            afterCommit: async () =>
+            {
+                // P3: invalidation strictly AFTER the commit - never inside
+                // the transaction. Covers direct assignees plus every user
+                // inheriting the group through a linked role (the SuperAdmin
+                // Role link created above) and the SuperAdmin Role holders.
+                await InvalidatePermissionGroupCacheAsync(
+                    createdGroupId);
+
+                await InvalidateSuperAdminRoleUsersCacheAsync();
+            });
     }
 
 
@@ -147,6 +220,8 @@ public class PermissionGroupService : IPermissionGroupService
       AddPermissionsToGroupDto dto,
       CancellationToken cancellationToken = default)
     {
+        var invalidatedGroupId = 0;
+
         return await ExecuteInTransaction(
             async () =>
             {
@@ -158,6 +233,24 @@ public class PermissionGroupService : IPermissionGroupService
                 if (group is null)
                     return Result.Failure(
                         "Permission group not found.");
+
+                // Protected SuperAdmin groups are portal-managed:
+                // no permission may be added to them here, even by a
+                // SuperAdmin (checked before any system-group bypass).
+                if (SuperAdminKeys.IsProtectedGroupKey(group.Key))
+                {
+                    return Result.Failure(
+                        "SuperAdmin permission groups are managed by the SuperAdmin portal and cannot be changed here.");
+                }
+
+                // Protected SuperAdmin.* permissions are managed only by
+                // the SuperAdmin portal (and the seeder), never here.
+                if (dto.PermissionKeys.Any(x =>
+                        SuperAdminKeys.IsProtectedPermissionKey(x)))
+                {
+                    return Result.Failure(
+                        "SuperAdmin.* permissions are managed by the SuperAdmin portal and cannot be changed here.");
+                }
 
                 // System Groups لا يتم تعديلها إلا بواسطة SuperAdmin
                 if (group.IsSystem &&
@@ -226,19 +319,24 @@ public class PermissionGroupService : IPermissionGroupService
                     },
                     cancellationToken: cancellationToken);
 
-                await InvalidatePermissionGroupCacheAsync(
-                    group.Id);
+                invalidatedGroupId = group.Id;
 
                 return Result.Succeeded(
                     "Permissions added successfully.");
             },
-            cancellationToken);
+            cancellationToken,
+            afterCommit: () =>
+                InvalidatePermissionGroupCacheAsync(
+                    invalidatedGroupId));
     }
 
     public async Task<Result> MovePermissionsBetweenGroupsAsync(
       MovePermissionsBetweenGroupsDto dto,
       CancellationToken cancellationToken = default)
     {
+        var invalidatedSourceId = 0;
+        var invalidatedTargetId = 0;
+
         return await ExecuteInTransaction(async () =>
         {
             var sourceGroupKey = dto.SourceGroupKey.Trim();
@@ -277,6 +375,14 @@ public class PermissionGroupService : IPermissionGroupService
                     "Target permission group not found.");
             }
 
+            // Protected SuperAdmin groups are portal-managed.
+            if (SuperAdminKeys.IsProtectedGroupKey(sourceGroup.Key) ||
+                SuperAdminKeys.IsProtectedGroupKey(targetGroup.Key))
+            {
+                return Result.Failure(
+                    "SuperAdmin permission groups are managed by the SuperAdmin portal and cannot be changed here.");
+            }
+
             var isSuperAdmin =
                 await IsCurrentUserSuperAdminAsync();
 
@@ -303,6 +409,14 @@ public class PermissionGroupService : IPermissionGroupService
                     "At least one permission is required.");
             }
 
+            // Protected SuperAdmin.* permissions are portal-managed.
+            if (permissionKeys.Any(x =>
+                    SuperAdminKeys.IsProtectedPermissionKey(x)))
+            {
+                return Result.Failure(
+                    "SuperAdmin.* permissions are managed by the SuperAdmin portal and cannot be changed here.");
+            }
+
             var permissions =
                 await _context.Permissions
                     .Where(x =>
@@ -317,7 +431,8 @@ public class PermissionGroupService : IPermissionGroupService
 
             var permissionIds =
                 permissions
-                    .Select(x => x.Id)
+                    .Select(x =>
+                        x.Id)
                     .ToList();
 
             // التأكد أن جميع البرمشنز موجودة في القروب المصدر
@@ -391,18 +506,24 @@ public class PermissionGroupService : IPermissionGroupService
          Group = targetGroup.Key,
          Permissions = permissionKeys
      },
-     cancellationToken: cancellationToken);
+            cancellationToken: cancellationToken);
 
-            await InvalidatePermissionGroupCacheAsync(
-                sourceGroup.Id);
-
-            await InvalidatePermissionGroupCacheAsync(
-                targetGroup.Id);
+            invalidatedSourceId = sourceGroup.Id;
+            invalidatedTargetId = targetGroup.Id;
 
             return Result.Succeeded(
                 "Permissions moved successfully.");
 
-        }, cancellationToken);
+        },
+        cancellationToken,
+        afterCommit: async () =>
+        {
+            await InvalidatePermissionGroupCacheAsync(
+                invalidatedSourceId);
+
+            await InvalidatePermissionGroupCacheAsync(
+                invalidatedTargetId);
+        });
     }
 
     //================ RemovePermissions =================
@@ -411,6 +532,8 @@ public class PermissionGroupService : IPermissionGroupService
         RemovePermissionsFromGroupDto dto,
         CancellationToken cancellationToken = default)
     {
+        var invalidatedGroupId = 0;
+
         return await ExecuteInTransaction(async () =>
         {
             var group =
@@ -422,6 +545,23 @@ public class PermissionGroupService : IPermissionGroupService
             {
                 return Result.Failure(
                     "Permission group not found.");
+            }
+
+            // Protected SuperAdmin groups are portal-managed:
+            // no permission may be removed from them here, even by a
+            // SuperAdmin (checked before any system-group bypass).
+            if (SuperAdminKeys.IsProtectedGroupKey(group.Key))
+            {
+                return Result.Failure(
+                    "SuperAdmin permission groups are managed by the SuperAdmin portal and cannot be changed here.");
+            }
+
+            // Protected SuperAdmin.* permissions are portal-managed.
+            if (dto.PermissionKeys.Any(x =>
+                    SuperAdminKeys.IsProtectedPermissionKey(x)))
+            {
+                return Result.Failure(
+                    "SuperAdmin.* permissions are managed by the SuperAdmin portal and cannot be changed here.");
             }
 
             if (group.IsSystem &&
@@ -497,18 +637,23 @@ public class PermissionGroupService : IPermissionGroupService
                 null,
                 cancellationToken);
 
-            await InvalidatePermissionGroupCacheAsync(
-                group.Id);
+            invalidatedGroupId = group.Id;
 
             return Result.Succeeded(
                 "Permissions removed successfully.");
 
-        }, cancellationToken);
+        },
+        cancellationToken,
+        afterCommit: () =>
+            InvalidatePermissionGroupCacheAsync(
+                invalidatedGroupId));
     }
 
     public async Task<Result> RemoveAllPermissionsFromGroupAsync(int groupId,
     CancellationToken cancellationToken = default)
     {
+        var invalidatedGroupId = 0;
+
         return await ExecuteInTransaction(async () =>
         {
             var group =
@@ -520,6 +665,15 @@ public class PermissionGroupService : IPermissionGroupService
             {
                 return Result.Failure(
                     "Permission group not found.");
+            }
+
+            // Protected SuperAdmin groups are portal-managed:
+            // their permission links can never be wiped here, even by a
+            // SuperAdmin (checked before any system-group bypass).
+            if (SuperAdminKeys.IsProtectedGroupKey(group.Key))
+            {
+                return Result.Failure(
+                    "SuperAdmin permission groups are managed by the SuperAdmin portal and cannot be changed here.");
             }
 
             if (group.IsSystem &&
@@ -542,9 +696,19 @@ public class PermissionGroupService : IPermissionGroupService
                     "No permissions are assigned to this group.");
             }
 
+            // Protected SuperAdmin.* permissions are portal-managed.
+            if (groupPermissions.Any(x =>
+                    SuperAdminKeys.IsProtectedPermissionKey(
+                        x.Permission.Key)))
+            {
+                return Result.Failure(
+                    "SuperAdmin.* permissions are managed by the SuperAdmin portal and cannot be changed here.");
+            }
+
             var removedPermissions =
                 groupPermissions
-                    .Select(x => x.Permission.Key)
+                    .Select(x =>
+                        x.Permission.Key)
                     .ToList();
 
             _context.PermissionGroupPermissions
@@ -561,13 +725,16 @@ public class PermissionGroupService : IPermissionGroupService
                 null,
                 cancellationToken);
 
-            await InvalidatePermissionGroupCacheAsync(
-                group.Id);
+            invalidatedGroupId = group.Id;
 
             return Result.Succeeded(
                 "All permissions removed successfully.");
 
-        }, cancellationToken);
+        },
+        cancellationToken,
+        afterCommit: () =>
+            InvalidatePermissionGroupCacheAsync(
+                invalidatedGroupId));
     }
 
     //================ UPDATE =================
@@ -576,6 +743,8 @@ public class PermissionGroupService : IPermissionGroupService
      UpdatePermissionGroupDto dto,
      CancellationToken cancellationToken = default)
     {
+        var invalidatedGroupId = 0;
+
         return await ExecuteInTransaction(async () =>
         {
             var group =
@@ -607,6 +776,14 @@ public class PermissionGroupService : IPermissionGroupService
             if (!string.IsNullOrWhiteSpace(dto.Key))
             {
                 var key = dto.Key.Trim();
+
+                // Protected SuperAdmin group keys are portal-managed:
+                // a group can never be renamed into a protected key.
+                if (SuperAdminKeys.IsProtectedGroupKey(key))
+                {
+                    return Result.Failure(
+                        "SuperAdmin permission groups are managed by the SuperAdmin portal and cannot be changed here.");
+                }
 
                 var existsKey =
                     await _permissionGroupQueries
@@ -663,21 +840,26 @@ public class PermissionGroupService : IPermissionGroupService
                     group.Name,
                     group.Description
                 },
-                cancellationToken);
+                    cancellationToken);
 
-            await InvalidatePermissionGroupCacheAsync(
-                group.Id);
+            invalidatedGroupId = group.Id;
 
             return Result.Succeeded(
                 "Permission group updated successfully.");
 
-        }, cancellationToken);
+        },
+        cancellationToken,
+        afterCommit: () =>
+            InvalidatePermissionGroupCacheAsync(
+                invalidatedGroupId));
     }
     //================ DELETE =================
 
     public async Task<Result> DeleteAsync(int id,
      CancellationToken cancellationToken = default)
     {
+        var invalidatedGroupId = 0;
+
         return await ExecuteInTransaction(async () =>
         {
             var group =
@@ -739,13 +921,16 @@ public class PermissionGroupService : IPermissionGroupService
                 null,
                 cancellationToken);
 
-            await InvalidatePermissionGroupCacheAsync(
-                group.Id);
+            invalidatedGroupId = group.Id;
 
             return Result.Succeeded(
                 "Permission group deleted successfully.");
 
-        }, cancellationToken);
+        },
+        cancellationToken,
+        afterCommit: () =>
+            InvalidatePermissionGroupCacheAsync(
+                invalidatedGroupId));
     }
 
 
@@ -805,21 +990,68 @@ public class PermissionGroupService : IPermissionGroupService
     private async Task InvalidatePermissionGroupCacheAsync(int permissionGroupId)
     {
         // المستخدمين المرتبطين مباشرة
-        var userIds = await _context.UserPermissionAssignments
+        var directUserIds = await _context.UserPermissionAssignments
             .Where(x => x.PermissionGroupId == permissionGroupId)
             .Select(x => x.UserId)
             .Distinct()
             .ToListAsync();
 
+        // P3: المستخدمين الذين يرثون الجروب عبر الأدوار المرتبطة به
+        // (RolePermissionGroup -> AspNetUserRoles)
+        var roleIds = await _context.RolePermissionGroups
+            .Where(x => x.PermissionGroupId == permissionGroupId)
+            .Select(x => x.RoleId)
+            .ToListAsync();
+
+        var inheritedUserIds = await _context.UserRoles
+            .Where(x => roleIds.Contains(x.RoleId))
+            .Select(x => x.UserId)
+            .Distinct()
+            .ToListAsync();
+
+        var userIds = directUserIds
+            .Union(inheritedUserIds)
+            .Distinct()
+            .ToList();
+
+        if (userIds.Count == 0)
+            return;
 
         await _authorizationManager
             .ClearUsersPermissionsCacheAsync(userIds);
-        
+    }
+
+    // P3: every SuperAdmin Role holder must have their permission cache
+    // cleared after a transaction that changes what SuperAdmins inherit.
+    private async Task InvalidateSuperAdminRoleUsersCacheAsync()
+    {
+        var superAdminRoleIds = await _context.Roles
+            .Where(x =>
+                x.NormalizedName ==
+                SuperAdminKeys.Role.ToUpperInvariant())
+            .Select(x => x.Id)
+            .ToListAsync();
+
+        if (superAdminRoleIds.Count == 0)
+            return;
+
+        var userIds = await _context.UserRoles
+            .Where(x => superAdminRoleIds.Contains(x.RoleId))
+            .Select(x => x.UserId)
+            .Distinct()
+            .ToListAsync();
+
+        if (userIds.Count == 0)
+            return;
+
+        await _authorizationManager
+            .ClearUsersPermissionsCacheAsync(userIds);
     }
 
     private async Task<Result> ExecuteInTransaction(
     Func<Task<Result>> action,
-    CancellationToken cancellationToken = default)
+    CancellationToken cancellationToken = default,
+    Func<Task>? afterCommit = null)
     {
         var strategy =
             _context.Database
@@ -849,6 +1081,12 @@ public class PermissionGroupService : IPermissionGroupService
                 await transaction.CommitAsync(
                     cancellationToken);
 
+                // P3: cache invalidation runs strictly AFTER the commit so
+                // a reader can never observe a cleared cache for work that
+                // has not been committed (and a rollback never clears it).
+                if (afterCommit is not null)
+                    await afterCommit();
+
                 return result;
             }
             catch
@@ -868,8 +1106,6 @@ public class PermissionGroupService : IPermissionGroupService
         if (string.IsNullOrWhiteSpace(userId))
             return false;
 
-        return await _userManager.IsInRoleAsync(
-            new ApplicationUser { Id = userId },
-            SystemRoles.SuperAdmin);
+        return await _superAdminResolver.IsSuperAdminAsync(userId);
     }
 }

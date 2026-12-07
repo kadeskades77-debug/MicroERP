@@ -12,6 +12,7 @@ namespace MicroERP.Application.Features.Payrolls.DTOs
 
         public string EmployeeName { get; set; } = null!;
 
+        public string? Department { get; set; }
 
         public int PayrollPeriodId { get; set; }
 

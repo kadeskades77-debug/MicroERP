@@ -4,6 +4,10 @@
 
     public string DepartmentName { get; set; } = string.Empty;
 
+    public string DepartmentNameAr { get; set; } = string.Empty;
+
+    public string DepartmentNameEn { get; set; } = string.Empty;
+
     public int TotalEmployees { get; set; }
 
     public int ExpectedEmployees { get; set; }

@@ -43,6 +43,10 @@ public class EmployeeSpecialLeaveQueries : IEmployeeSpecialLeaveQueries
     public async Task<List<SpecialLeaveDto>> GetAllAsync(
         CancellationToken cancellationToken = default)
     {
+        // Details view contract: newest request first. StartDate is the
+        // only request date field on SpecialLeaveDto (the same field the
+        // special-leave reports query orders by); Id breaks ties so equal
+        // start dates stay deterministic (newest row first).
         var leaves = await _context.EmployeeSpecialLeaves
       .Include(x => x.Employee)
           .ThenInclude(x => x.User)
@@ -50,6 +54,9 @@ public class EmployeeSpecialLeaveQueries : IEmployeeSpecialLeaveQueries
       .Include(x => x.ApprovedByUser)
 
       .Include(x => x.RejectedByUser)
+
+      .OrderByDescending(x => x.StartDate)
+      .ThenByDescending(x => x.Id)
 
       .ToListAsync(cancellationToken);
 

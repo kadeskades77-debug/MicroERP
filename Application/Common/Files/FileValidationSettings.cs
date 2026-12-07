@@ -7,4 +7,8 @@ public class FileValidationSettings
     public FileValidationOptions LeaveAttachments { get; set; } = new();
 
     public FileValidationOptions TicketAttachments { get; set; } = new();
+
+    public FileValidationOptions ProfilePhotos { get; set; } = new();
+
+    public FileValidationOptions ApplicantCv { get; set; } = new();
 }

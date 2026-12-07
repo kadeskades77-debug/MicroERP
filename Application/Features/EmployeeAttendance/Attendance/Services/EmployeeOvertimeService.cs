@@ -16,20 +16,31 @@ namespace MicroERP.Application.Features.EmployeeAttendance.Attendance.Services;
 public class EmployeeOvertimeService
     : IEmployeeOvertimeService
 {
+    /// <summary>
+    /// Hard cap for a server-side approval snapshot. Exactly the cap is
+    /// accepted; one more record is rejected with an instruction to narrow
+    /// the filters (never silently truncated).
+    /// </summary>
+    public const int MaxApprovalSelectionSize = 5000;
+
     private readonly IApplicationDbContext _context;
     private readonly ICurrentUserService _currentUser;
     private readonly IAuditService _auditService;
     private readonly IOvertimeCalculationService _overtimeCalculation;
+    private readonly IOvertimeApprovalSelectionStore _selectionStore;
+
     public EmployeeOvertimeService(
         IApplicationDbContext context,
         ICurrentUserService currentUser,
         IAuditService auditService,
-        IOvertimeCalculationService overtimeCalculation)
+        IOvertimeCalculationService overtimeCalculation,
+        IOvertimeApprovalSelectionStore selectionStore)
     {
         _context = context;
         _currentUser = currentUser;
         _auditService = auditService;
         _overtimeCalculation = overtimeCalculation;
+        _selectionStore = selectionStore;
     }
 
 
@@ -66,6 +77,7 @@ public class EmployeeOvertimeService
 
         var employee =
             await _context.Employees
+                .AsNoTracking()
                 .Include(x => x.WorkSchedule)
                 .FirstOrDefaultAsync(
                     x =>
@@ -404,6 +416,12 @@ public class EmployeeOvertimeService
                     x => x.Id == id,
                     cancellationToken);
 
+        if (overtime == null)
+        {
+            return Result.Failure(
+                "Overtime record not found.");
+        }
+
         var policy =
          await _context.OvertimePolicies
         .AsNoTracking()
@@ -419,13 +437,6 @@ public class EmployeeOvertimeService
 
         var maxMinutesPerDay =
         policy.MaxHoursPerDay * 60;
-
-
-        if (overtime == null)
-        {
-            return Result.Failure(
-                "Overtime record not found.");
-        }
 
         // =========================================================
         // Payroll Policy
@@ -826,6 +837,450 @@ if (!minutesValidation.Success)
         return Result.Succeeded(
       "Overtime request approved successfully.");
     }
+
+    public async Task<Result<OvertimeApprovalSelectionDto>>
+        CreateApprovalSelectionAsync(
+            CreateOvertimeApprovalSelectionDto dto,
+            CancellationToken cancellationToken = default)
+    {
+        if (dto == null)
+        {
+            return Result<OvertimeApprovalSelectionDto>.Failure(
+                "Selection filter is required.");
+        }
+
+        var userId = _currentUser.UserId;
+
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return Result<OvertimeApprovalSelectionDto>.Failure(
+                "User not authenticated.");
+        }
+
+        // Apply exactly the same filters as the overtime report, then
+        // intersect with Pending. A user status filter can only narrow this
+        // set, never widen it to non-pending records.
+        var query = OvertimeQueryFilters.Apply(
+            _context.EmployeeOvertimes.AsNoTracking(),
+            dto.Filter);
+
+        var ids = await query
+            .Where(x => x.Status == OvertimeStatus.Pending)
+            .OrderBy(x => x.Id)
+            .Select(x => x.Id)
+            .Take(MaxApprovalSelectionSize + 1)
+            .ToListAsync(cancellationToken);
+
+        if (ids.Count > MaxApprovalSelectionSize)
+        {
+            return Result<OvertimeApprovalSelectionDto>.Failure(
+                $"The selection exceeds {MaxApprovalSelectionSize:N0} pending " +
+                "overtime requests. Narrow the filters and try again.");
+        }
+
+        if (ids.Count == 0)
+        {
+            return Result<OvertimeApprovalSelectionDto>.Failure(
+                "No pending overtime requests match the current filters.");
+        }
+
+        var selection = await _selectionStore.CreateAsync(
+            userId,
+            ids,
+            dto.Filter,
+            cancellationToken);
+
+        return Result<OvertimeApprovalSelectionDto>.Succeeded(
+            new OvertimeApprovalSelectionDto
+            {
+                Token = selection.Token,
+                EligibleCount = selection.EligibleCount,
+                ExpiresAtUtc = selection.ExpiresAtUtc,
+                Ids = ids
+            },
+            $"{ids.Count} pending overtime request(s) selected.");
+    }
+
+    public async Task<Result> DeleteApprovalSelectionAsync(
+        string token,
+        CancellationToken cancellationToken = default)
+    {
+        var userId = _currentUser.UserId;
+
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return Result.Failure("User not authenticated.");
+        }
+
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            return Result.Failure("Selection token is required.");
+        }
+
+        var deleted = await _selectionStore.DeleteAsync(
+            token,
+            userId,
+            cancellationToken);
+
+        return deleted
+            ? Result.Succeeded("Selection discarded.")
+            : Result.Failure("Selection not found.");
+    }
+
+    public async Task<Result<BulkApproveOvertimeResultDto>> BulkApproveAsync(
+        BulkApproveOvertimeDto dto,
+        CancellationToken cancellationToken = default)
+    {
+        if (dto == null)
+        {
+            return Result<BulkApproveOvertimeResultDto>.Failure(
+                "Bulk approve data is required.");
+        }
+
+        var userId = _currentUser.UserId;
+
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return Result<BulkApproveOvertimeResultDto>.Failure(
+                "User not authenticated.");
+        }
+
+        var hasIds = dto.Ids is { Count: > 0 };
+        var hasToken = !string.IsNullOrWhiteSpace(dto.SelectionToken);
+
+        if (hasIds == hasToken)
+        {
+            return Result<BulkApproveOvertimeResultDto>.Failure(
+                "Provide either overtime request IDs or a selection token, not both.");
+        }
+
+        return hasToken
+            ? await BulkApproveSelectionAsync(dto, userId, cancellationToken)
+            : await BulkApproveIdsAsync(dto, userId, cancellationToken);
+    }
+
+    private async Task<Result<BulkApproveOvertimeResultDto>>
+        BulkApproveIdsAsync(
+            BulkApproveOvertimeDto dto,
+            string userId,
+            CancellationToken cancellationToken)
+    {
+        var ids = dto.Ids!
+            .Distinct()
+            .ToList();
+
+        if (ids.Count == 0)
+        {
+            return Result<BulkApproveOvertimeResultDto>.Failure(
+                "At least one overtime request is required.");
+        }
+
+        await using var transaction =
+            await _context.Database.BeginTransactionAsync(
+                cancellationToken);
+
+        var core = await ApproveResolvedIdsCoreAsync(
+            ids,
+            userId,
+            cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+
+        return BuildBulkApproveResult(ids.Count, core);
+    }
+
+    private async Task<Result<BulkApproveOvertimeResultDto>>
+        BulkApproveSelectionAsync(
+            BulkApproveOvertimeDto dto,
+            string userId,
+            CancellationToken cancellationToken)
+    {
+        var token = dto.SelectionToken!.Trim();
+        var now = DateTime.UtcNow;
+
+        await using var transaction =
+            await _context.Database.BeginTransactionAsync(
+                cancellationToken);
+
+        // Atomic single-use claim. The claim and the approvals commit or
+        // roll back together.
+        var claimed = await _selectionStore.ClaimAsync(
+            token,
+            userId,
+            now,
+            cancellationToken);
+
+        if (!claimed)
+        {
+            return Result<BulkApproveOvertimeResultDto>.Failure(
+                "Selection expired or was already used. Create a new selection.");
+        }
+
+        var selection = await _selectionStore.GetAsync(
+            token,
+            userId,
+            cancellationToken);
+
+        if (selection == null)
+        {
+            return Result<BulkApproveOvertimeResultDto>.Failure(
+                "Selection expired or was already used. Create a new selection.");
+        }
+
+        var excludedIds = dto.ExcludedIds is { Count: > 0 }
+            ? dto.ExcludedIds.ToHashSet()
+            : new HashSet<int>();
+
+        // The persisted snapshot is authoritative. Exclusions can only
+        // remove; unknown exclusions are ignored.
+        var resolvedIds = selection.EmployeeOvertimeIds
+            .Distinct()
+            .Where(id => !excludedIds.Contains(id))
+            .ToList();
+
+        if (resolvedIds.Count == 0)
+        {
+            return Result<BulkApproveOvertimeResultDto>.Failure(
+                "No overtime requests remain after applying exclusions.");
+        }
+
+        var core = await ApproveResolvedIdsCoreAsync(
+            resolvedIds,
+            userId,
+            cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+
+        return BuildBulkApproveResult(resolvedIds.Count, core);
+    }
+
+    /// <summary>
+    /// Shared execution core for both explicit-ID and snapshot modes. The
+    /// caller owns the transaction. Status is revalidated at execution time
+    /// with a guarded update, then re-read so concurrent changes are
+    /// reported as skipped.
+    /// </summary>
+    private async Task<BulkApproveCoreResult> ApproveResolvedIdsCoreAsync(
+        IReadOnlyList<int> ids,
+        string userId,
+        CancellationToken cancellationToken)
+    {
+        var approvedItems =
+            new List<BulkApproveOvertimeItemResultDto>();
+
+        var skippedItems =
+            new List<BulkApproveOvertimeItemResultDto>();
+
+        var rows = await _context.EmployeeOvertimes
+            .AsNoTracking()
+            .Where(x => ids.Contains(x.Id))
+            .Select(x => new
+            {
+                x.Id,
+                x.Status,
+                EmployeeName = x.Employee.User.FullName
+            })
+            .ToListAsync(cancellationToken);
+
+        var rowsById =
+            rows.ToDictionary(x => x.Id, x => x);
+
+        var pendingIds =
+            new List<int>();
+
+        foreach (var id in ids)
+        {
+            if (!rowsById.TryGetValue(id, out var row))
+            {
+                skippedItems.Add(
+                    new BulkApproveOvertimeItemResultDto
+                    {
+                        Id = id,
+                        EmployeeName = $"Overtime #{id}",
+                        Reason = "Overtime request not found."
+                    });
+
+                continue;
+            }
+
+            if (row.Status != OvertimeStatus.Pending)
+            {
+                skippedItems.Add(
+                    new BulkApproveOvertimeItemResultDto
+                    {
+                        Id = row.Id,
+                        EmployeeName = row.EmployeeName,
+                        Reason = "Only pending requests can be approved."
+                    });
+
+                continue;
+            }
+
+            pendingIds.Add(row.Id);
+        }
+
+        if (pendingIds.Count == 0)
+        {
+            return new BulkApproveCoreResult(
+                approvedItems,
+                skippedItems);
+        }
+
+        var approvedOn =
+            DateTime.UtcNow;
+
+        await ApprovePendingRowsAsync(
+            pendingIds,
+            userId,
+            approvedOn,
+            cancellationToken);
+
+        var currentRows = await _context.EmployeeOvertimes
+            .AsNoTracking()
+            .Where(x => pendingIds.Contains(x.Id))
+            .Select(x => new
+            {
+                x.Id,
+                x.Status,
+                x.ApprovedByUserId
+            })
+            .ToListAsync(cancellationToken);
+
+        var currentRowsById =
+            currentRows.ToDictionary(x => x.Id, x => x);
+
+        var auditEntries =
+            new List<AuditLogEntry>();
+
+        foreach (var id in pendingIds)
+        {
+            var employeeName =
+                rowsById[id].EmployeeName;
+
+            if (!currentRowsById.TryGetValue(id, out var current) ||
+                current.Status != OvertimeStatus.Approved)
+            {
+                skippedItems.Add(
+                    new BulkApproveOvertimeItemResultDto
+                    {
+                        Id = id,
+                        EmployeeName = employeeName,
+                        Reason = "Overtime request was processed by another user."
+                    });
+
+                continue;
+            }
+
+            approvedItems.Add(
+                new BulkApproveOvertimeItemResultDto
+                {
+                    Id = id,
+                    EmployeeName = employeeName,
+                    Reason = "Overtime request approved."
+                });
+
+            if (current.ApprovedByUserId != userId)
+                continue;
+
+            var oldValues = new
+            {
+                Status = OvertimeStatus.Pending
+            };
+
+            var newValues = new
+            {
+                Status = OvertimeStatus.Approved,
+                ApprovedOn = approvedOn,
+                ApprovedByUserId = userId
+            };
+
+            auditEntries.Add(
+                new AuditLogEntry(
+                    "Approve",
+                    "EmployeeOvertime",
+                    id.ToString(),
+                    oldValues,
+                    newValues));
+        }
+
+        if (auditEntries.Count > 0)
+        {
+            await _auditService.LogBatchAsync(
+                auditEntries,
+                cancellationToken);
+        }
+
+        return new BulkApproveCoreResult(
+            approvedItems,
+            skippedItems);
+    }
+
+    private async Task ApprovePendingRowsAsync(
+        IReadOnlyCollection<int> pendingIds,
+        string userId,
+        DateTime approvedOn,
+        CancellationToken cancellationToken)
+    {
+        if (_context.Database.IsRelational())
+        {
+            await _context.EmployeeOvertimes
+                .Where(x =>
+                    pendingIds.Contains(x.Id) &&
+                    x.Status == OvertimeStatus.Pending)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(x => x.Status,
+                            OvertimeStatus.Approved)
+                        .SetProperty(x => x.ApprovedOn,
+                            approvedOn)
+                        .SetProperty(x => x.ApprovedByUserId,
+                            userId),
+                    cancellationToken);
+
+            return;
+        }
+
+        // InMemory test-provider fallback; the relational path above is the
+        // production guarded set-based update.
+        var rows = await _context.EmployeeOvertimes
+            .Where(x =>
+                pendingIds.Contains(x.Id) &&
+                x.Status == OvertimeStatus.Pending)
+            .ToListAsync(cancellationToken);
+
+        foreach (var row in rows)
+        {
+            row.Status = OvertimeStatus.Approved;
+            row.ApprovedOn = approvedOn;
+            row.ApprovedByUserId = userId;
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
+    }
+
+    private static Result<BulkApproveOvertimeResultDto>
+        BuildBulkApproveResult(
+            int totalRequested,
+            BulkApproveCoreResult core)
+    {
+        var resultDto =
+            new BulkApproveOvertimeResultDto
+            {
+                TotalRequested = totalRequested,
+                ApprovedCount = core.Approved.Count,
+                SkippedCount = core.Skipped.Count,
+                Approved = core.Approved,
+                Skipped = core.Skipped
+            };
+
+        return Result<BulkApproveOvertimeResultDto>.Succeeded(
+            resultDto,
+            $"{core.Approved.Count} overtime request(s) approved, {core.Skipped.Count} skipped.");
+    }
+
+    private sealed record BulkApproveCoreResult(
+        List<BulkApproveOvertimeItemResultDto> Approved,
+        List<BulkApproveOvertimeItemResultDto> Skipped);
 
     public async Task<Result> RejectAsync(int id,
     string rejectionReason,

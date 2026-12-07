@@ -4,6 +4,8 @@ namespace MicroERP.Application.Features.Payrolls.Reports.Queries
     
     using MicroERP.Application.Common.Excel.Interfaces;
     using MicroERP.Application.Common.Excel.Models;
+    using MicroERP.Application.Features.Payrolls.DTOs;
+    using MicroERP.Application.Features.Payrolls.Interfaces;
     using MicroERP.Application.Features.Payrolls.Reports.DTOs;
     using MicroERP.Application.Features.Payrolls.Reports.Interfaces;
     using MicroERP.Domin.Enums;
@@ -13,14 +15,110 @@ namespace MicroERP.Application.Features.Payrolls.Reports.Queries
     {
         private readonly IPayrollReportQueries _queries;
         private readonly IExcelExportService _excelExport;
+        private readonly IPayrollQueries _payrollQueries;
 
 
         public PayrollExcelExportService(
             IPayrollReportQueries queries,
-            IExcelExportService excelExport)
+            IExcelExportService excelExport,
+            IPayrollQueries payrollQueries)
         {
             _queries = queries;
             _excelExport = excelExport;
+            _payrollQueries = payrollQueries;
+        }
+
+
+
+        public async Task<byte[]> ExportSalaryRecordsAsync(
+     PayrollFilterDto filter,
+     CancellationToken cancellationToken = default)
+        {
+            var result =
+                await _payrollQueries.GetAllAsync(
+                    filter,
+                    cancellationToken);
+
+            if (!result.Success)
+            {
+                throw new InvalidOperationException(
+                    result.Message);
+            }
+
+            var data = result.Data!;
+
+            if (data.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "No salary records found.");
+            }
+
+            var rows =
+                data
+                    .Select(x => new ExcelSheetRow
+                    {
+                        Type = ExcelRowType.Data,
+
+                        Values =
+                        [
+                            x.EmployeeName,
+                    x.Period,
+                    x.GrossSalary,
+                    x.TotalAllowances,
+                    x.TotalDeductions,
+                    x.NetSalary,
+                    x.Status.ToString()
+                        ]
+                    })
+                    .ToList();
+
+            // =========================================================
+            // Total Row
+            // =========================================================
+
+            rows.Add(
+                new ExcelSheetRow
+                {
+                    Type = ExcelRowType.Total,
+
+                    Values =
+                    [
+                        "TOTAL",
+                "",
+                data.Sum(x => x.GrossSalary),
+                data.Sum(x => x.TotalAllowances),
+                data.Sum(x => x.TotalDeductions),
+                data.Sum(x => x.NetSalary),
+                ""
+                    ]
+                });
+
+            // =========================================================
+            // Excel Sheet
+            // =========================================================
+
+            var sheet =
+                new ExcelSheetData
+                {
+                    SheetName = "Salary Records",
+
+                    Headers =
+                    [
+                        "Employee",
+                "Period",
+                "Gross Salary",
+                "Allowances",
+                "Deductions",
+                "Net Salary",
+                "Status"
+                    ],
+
+                    Rows = rows,
+
+                    BoldRowIndex = rows.Count - 1
+                };
+
+            return _excelExport.Export(sheet);
         }
 
 
@@ -41,6 +139,12 @@ namespace MicroERP.Application.Features.Payrolls.Reports.Queries
             }
 
             var data = result.Data!;
+
+            if (data.Payrolls.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "No payroll records found.");
+            }
 
             var rows =
                 data.Payrolls
@@ -130,6 +234,12 @@ namespace MicroERP.Application.Features.Payrolls.Reports.Queries
             }
 
             var data = result.Data!;
+
+            if (data.Items.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "No payroll records found.");
+            }
 
             var rows =
                 data.Items
@@ -228,7 +338,7 @@ namespace MicroERP.Application.Features.Payrolls.Reports.Queries
                     result.Message);
             }
 
-            var data = result.Data!;
+            var data = result.Data!.Items;
 
             if (data.Count == 0)
             {
@@ -344,6 +454,12 @@ namespace MicroERP.Application.Features.Payrolls.Reports.Queries
             }
 
             var data = result.Data!;
+
+            if (data.EmployeesCount == 0)
+            {
+                throw new InvalidOperationException(
+                    "No payroll records found.");
+            }
 
             var rows =
                 new List<ExcelSheetRow>
@@ -505,6 +621,12 @@ namespace MicroERP.Application.Features.Payrolls.Reports.Queries
 
             var data = result.Data!;
 
+            if (data.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "No payroll records found.");
+            }
+
             var rows =
                 data
                     .Select(x => new ExcelSheetRow
@@ -556,6 +678,12 @@ namespace MicroERP.Application.Features.Payrolls.Reports.Queries
             }
 
             var data = result.Data!;
+
+            if (data.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "No attendance deduction records found.");
+            }
 
             var rows =
                 data
@@ -642,6 +770,14 @@ namespace MicroERP.Application.Features.Payrolls.Reports.Queries
 
             var data = result.Data!;
 
+            // D4 (export empty-data contract): the query stays
+            // Success-on-empty (D2), so the export service owns the guard.
+            if (data.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "No adjustment records found.");
+            }
+
             var rows =
                 data
                     .Select(x => new ExcelSheetRow
@@ -687,12 +823,14 @@ namespace MicroERP.Application.Features.Payrolls.Reports.Queries
 
         public async Task<byte[]> ExportBankTransferReportAsync(
      BankTransferReportFilterDto filter,
-     CancellationToken cancellationToken = default)
+     CancellationToken cancellationToken = default,
+     bool includeBankDetails = false)
         {
             var result =
                 await _queries.GetBankTransferReportAsync(
                     filter,
-                    cancellationToken);
+                    cancellationToken,
+                    includeBankDetails);
 
             if (!result.Success)
             {
@@ -701,6 +839,14 @@ namespace MicroERP.Application.Features.Payrolls.Reports.Queries
             }
 
             var data = result.Data!;
+
+            // D4 (export empty-data contract): the query stays
+            // Success-on-empty (D2), so the export service owns the guard.
+            if (data.Employees.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "No payroll records found.");
+            }
 
             var rows =
                 data.Employees
@@ -739,6 +885,387 @@ namespace MicroERP.Application.Features.Payrolls.Reports.Queries
                 };
 
             return _excelExport.Export(sheet);
+        }
+
+        public async Task<byte[]> ExportPayrollTrendAsync(
+            PayrollTrendFilterDto filter,
+            CancellationToken cancellationToken = default)
+        {
+            var result =
+                await _queries.GetPayrollTrendAsync(
+                    filter,
+                    cancellationToken);
+
+            if (!result.Success)
+            {
+                throw new InvalidOperationException(
+                    result.Message);
+            }
+
+            var data = result.Data!;
+
+            if (data.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "No payroll trend data found for this year.");
+            }
+
+            var rows =
+                data
+                    .Select(x => new ExcelSheetRow
+                    {
+                        Type = ExcelRowType.Data,
+
+                        Values =
+                        [
+                            x.Period,
+                    x.TotalGrossSalary,
+                    x.TotalNetSalary,
+                    x.TotalDeductions,
+                    x.TotalOvertime
+                        ]
+                    })
+                    .ToList();
+
+            var sheet =
+                new ExcelSheetData
+                {
+                    SheetName = "Payroll Trend",
+
+                    TopRows =
+                    [
+                        new object?[]
+                {
+                    "Year",
+                    filter.Year
+                }
+                    ],
+
+                    Headers =
+                    [
+                        "Period",
+                "Gross Salary",
+                "Net Salary",
+                "Deductions",
+                "Overtime"
+                    ],
+
+                    Rows = rows
+                };
+
+            return _excelExport.Export(sheet);
+        }
+
+        public async Task<byte[]> ExportPayrollReconciliationAsync(
+            PayrollReconciliationFilterDto filter,
+            CancellationToken cancellationToken = default)
+        {
+            var result =
+                await _queries.GetPayrollReconciliationAsync(
+                    filter,
+                    cancellationToken);
+
+            if (!result.Success)
+            {
+                throw new InvalidOperationException(
+                    result.Message);
+            }
+
+            var data = result.Data!;
+
+            var summary = data.Summary;
+
+            var summaryRows =
+                new List<ExcelSheetRow>
+                {
+                    SummaryRow("Period", data.PeriodName),
+                    SummaryRow("Period Status", data.PeriodStatus.ToString()),
+                    SummaryRow("Total Expected Employees", summary.TotalExpectedEmployees),
+                    SummaryRow("Total Payroll Records", summary.TotalPayrollRecords),
+                    SummaryRow("Matched", summary.MatchedCount),
+                    SummaryRow("Mismatched", summary.MismatchedCount),
+                    SummaryRow("Missing Records", summary.MissingRecordsCount),
+                    SummaryRow("Duplicate Records", summary.DuplicateRecordsCount),
+                    SummaryRow("Total Errors", summary.TotalErrors),
+                    SummaryRow("Total Warnings", summary.TotalWarnings),
+                    SummaryRow("Aggregate Gross Salary", summary.AggregateGrossSalary),
+                    SummaryRow("Aggregate Allowances", summary.AggregateAllowances),
+                    SummaryRow("Aggregate Overtime", summary.AggregateOvertime),
+                    SummaryRow("Aggregate Deductions", summary.AggregateDeductions),
+                    SummaryRow("Aggregate Net Salary", summary.AggregateNetSalary),
+                    SummaryRow("Aggregate Bank Transfer", summary.AggregateBankTransferAmount),
+                    SummaryRow("Reconciled At", data.ReconciledAt.ToString("dd/MM/yyyy HH:mm"))
+                };
+
+            var summarySheet =
+                new ExcelSheetData
+                {
+                    SheetName = "Summary",
+
+                    Headers =
+                    [
+                        "Metric",
+                "Value"
+                    ],
+
+                    Rows = summaryRows
+                };
+
+            var employeeRows =
+                data.Employees
+                    .Select(x => new ExcelSheetRow
+                    {
+                        Type = ExcelRowType.Data,
+
+                        Values =
+                        [
+                            x.EmployeeName,
+                    x.Department,
+                    x.PayrollStatus?.ToString() ?? "",
+                    x.GrossSalary,
+                    x.TotalAllowances,
+                    x.TotalOvertime,
+                    x.TotalDeductions,
+                    x.NetSalary,
+                    x.BankTransferAmount,
+                    x.ReconciliationStatus,
+                    x.ErrorCount,
+                    x.WarningCount
+                        ]
+                    })
+                    .ToList();
+
+            var employeesSheet =
+                new ExcelSheetData
+                {
+                    SheetName = "Employees",
+
+                    Headers =
+                    [
+                        "Employee",
+                "Department",
+                "Payroll Status",
+                "Gross Salary",
+                "Allowances",
+                "Overtime",
+                "Deductions",
+                "Net Salary",
+                "Bank Transfer",
+                "Reconciliation Status",
+                "Errors",
+                "Warnings"
+                    ],
+
+                    Rows = employeeRows
+                };
+
+            var issueRows =
+                data.Issues
+                    .Select(x => new ExcelSheetRow
+                    {
+                        Type = ExcelRowType.Data,
+
+                        Values =
+                        [
+                            x.Code,
+                    x.Severity,
+                    x.Category,
+                    x.Message,
+                    x.EmployeeName ?? ""
+                        ]
+                    })
+                    .ToList();
+
+            var issuesSheet =
+                new ExcelSheetData
+                {
+                    SheetName = "Issues",
+
+                    Headers =
+                    [
+                        "Code",
+                "Severity",
+                "Category",
+                "Message",
+                "Employee"
+                    ],
+
+                    Rows = issueRows
+                };
+
+            return _excelExport.Export(
+                new[]
+                {
+                    summarySheet,
+                    employeesSheet,
+                    issuesSheet
+                });
+        }
+
+        public async Task<byte[]> ExportPayrollComparisonAsync(
+            PayrollComparisonFilterDto filter,
+            CancellationToken cancellationToken = default)
+        {
+            var result =
+                await _queries.GetPayrollComparisonAsync(
+                    filter,
+                    cancellationToken);
+
+            if (!result.Success)
+            {
+                throw new InvalidOperationException(
+                    result.Message);
+            }
+
+            var data = result.Data!;
+
+            if (data.EmployeeComparisons.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "No payroll records found.");
+            }
+
+            var summarySheet =
+                new ExcelSheetData
+                {
+                    SheetName = "Summary",
+
+                    Headers =
+                    [
+                        "Metric",
+                "Value"
+                    ],
+
+                    Rows =
+                    [
+                        SummaryRow("Base Period", data.BasePeriod.PeriodName),
+                    SummaryRow("Comparison Period", data.ComparisonPeriod.PeriodName),
+                    SummaryRow("Base Employees Count", data.BasePeriod.EmployeesCount),
+                    SummaryRow("Comparison Employees Count", data.ComparisonPeriod.EmployeesCount),
+                    SummaryRow("Added Employees", data.Summary.AddedEmployeesCount),
+                    SummaryRow("Removed Employees", data.Summary.RemovedEmployeesCount),
+                    SummaryRow("Changed Employees", data.Summary.ChangedEmployeesCount),
+                    SummaryRow("Unchanged Employees", data.Summary.UnchangedEmployeesCount),
+                    SummaryRow("Total Common Employees", data.Summary.TotalCommonEmployees),
+                    SummaryRow("Compared At", data.ComparedAt.ToString("dd/MM/yyyy HH:mm"))
+                    ]
+                };
+
+            var metricRows =
+                data.AggregateMetrics
+                    .Select(x => new ExcelSheetRow
+                    {
+                        Type = ExcelRowType.Data,
+
+                        Values =
+                        [
+                            x.MetricName,
+                    x.BaseValue,
+                    x.ComparisonValue,
+                    x.AbsoluteVariance,
+                    x.PercentageVariance
+                        ]
+                    })
+                    .ToList();
+
+            var metricsSheet =
+                new ExcelSheetData
+                {
+                    SheetName = "Aggregate Metrics",
+
+                    Headers =
+                    [
+                        "Metric",
+                "Base Value",
+                "Comparison Value",
+                "Absolute Variance",
+                "Percentage Variance"
+                    ],
+
+                    Rows = metricRows
+                };
+
+            var employeeRows =
+                data.EmployeeComparisons
+                    .Select(x => new ExcelSheetRow
+                    {
+                        Type = ExcelRowType.Data,
+
+                        Values =
+                        [
+                            x.EmployeeName,
+                    x.Department,
+                    x.ComparisonStatus,
+                    x.BaseGrossSalary,
+                    x.ComparisonGrossSalary,
+                    x.GrossSalaryVariance,
+                    x.BaseTotalAllowances,
+                    x.ComparisonTotalAllowances,
+                    x.AllowancesVariance,
+                    x.BaseTotalOvertime,
+                    x.ComparisonTotalOvertime,
+                    x.OvertimeVariance,
+                    x.BaseTotalDeductions,
+                    x.ComparisonTotalDeductions,
+                    x.DeductionsVariance,
+                    x.BaseNetSalary,
+                    x.ComparisonNetSalary,
+                    x.NetSalaryVariance,
+                    x.NetSalaryPercentageVariance
+                        ]
+                    })
+                    .ToList();
+
+            var employeesSheet =
+                new ExcelSheetData
+                {
+                    SheetName = "Employee Comparison",
+
+                    Headers =
+                    [
+                        "Employee",
+                "Department",
+                "Status",
+                "Base Gross",
+                "Comparison Gross",
+                "Gross Variance",
+                "Base Allowances",
+                "Comparison Allowances",
+                "Allowances Variance",
+                "Base Overtime",
+                "Comparison Overtime",
+                "Overtime Variance",
+                "Base Deductions",
+                "Comparison Deductions",
+                "Deductions Variance",
+                "Base Net",
+                "Comparison Net",
+                "Net Variance",
+                "Net % Variance"
+                    ],
+
+                    Rows = employeeRows
+                };
+
+            return _excelExport.Export(
+                new[]
+                {
+                    summarySheet,
+                    metricsSheet,
+                    employeesSheet
+                });
+        }
+
+        private static ExcelSheetRow SummaryRow(
+            string label,
+            object? value)
+        {
+            return new ExcelSheetRow
+            {
+                Type = ExcelRowType.Summary,
+
+                Values = [label, value]
+            };
         }
     }
 }

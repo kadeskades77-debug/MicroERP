@@ -2,8 +2,10 @@
 using AutoMapper.QueryableExtensions;
 using MicroERP.Application.Common.Extensions;
 using MicroERP.Application.Common.Models;
+using MicroERP.Application.Common.Utils;
 using MicroERP.Application.Features.Payrolls.DTOs;
 using MicroERP.Application.Features.Payrolls.Interfaces;
+using MicroERP.Domin.Entities.Payrolls;
 using MicroERP.Domin.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -192,32 +194,10 @@ namespace MicroERP.Persistence.Queries
             PayrollFilterDto filter,
             CancellationToken cancellationToken)
         {
-            var query = _context.Payrolls
-                .AsQueryable();
-
-
-
-            if (filter.PeriodId.HasValue)
-            {
-                query = query.Where(x =>
-                    x.PayrollPeriodId == filter.PeriodId.Value);
-            }
-
-
-
-            if (filter.EmployeeId.HasValue)
-            {
-                query = query.Where(x =>
-                    x.EmployeeId == filter.EmployeeId.Value);
-            }
-
-
-
-            if (filter.Status.HasValue)
-            {
-                query = query.Where(x =>
-                    x.Status == filter.Status.Value);
-            }
+            var query =
+                ApplyFilter(
+                    _context.Payrolls.AsQueryable(),
+                    filter);
 
 
 
@@ -241,6 +221,67 @@ namespace MicroERP.Persistence.Queries
 
             return Result<PagedResult<PayrollListDto>>
                 .Succeeded(result);
+        }
+
+
+
+        public async Task<Result<List<PayrollListDto>>> GetAllAsync(
+            PayrollFilterDto filter,
+            CancellationToken cancellationToken)
+        {
+            var data = await ApplyFilter(
+                    _context.Payrolls.AsQueryable(),
+                    filter)
+                .OrderByDescending(x => x.Id)
+                .ProjectTo<PayrollListDto>(
+                    _mapper.ConfigurationProvider)
+                .ToListAsync(cancellationToken);
+
+
+
+            return Result<List<PayrollListDto>>
+                .Succeeded(data);
+        }
+
+
+
+        private static IQueryable<Payroll> ApplyFilter(
+            IQueryable<Payroll> query,
+            PayrollFilterDto filter)
+        {
+            if (filter.PeriodId.HasValue)
+            {
+                query = query.Where(x =>
+                    x.PayrollPeriodId == filter.PeriodId.Value);
+            }
+
+
+
+            if (filter.EmployeeId.HasValue)
+            {
+                query = query.Where(x =>
+                    x.EmployeeId == filter.EmployeeId.Value);
+            }
+
+
+
+            if (filter.DepartmentId.HasValue)
+            {
+                query = query.Where(x =>
+                    x.Employee.DepartmentId == filter.DepartmentId.Value);
+            }
+
+
+
+            if (filter.Status.HasValue)
+            {
+                query = query.Where(x =>
+                    x.Status == filter.Status.Value);
+            }
+
+
+
+            return query;
         }
 
         public async Task<Result<PayrollValidationResultDto>> ValidatePeriodAsync(
@@ -477,6 +518,131 @@ namespace MicroERP.Persistence.Queries
             }
 
             return BuildResult(periodId, periodName, issues);
+        }
+
+        public async Task<MyPayslipDto?> GetMyPayslipAsync(
+            int employeeId,
+            int payrollId,
+            CancellationToken cancellationToken)
+        {
+            var payslip = await _context.Payrolls
+                .AsNoTracking()
+                .Where(x => x.Id == payrollId
+                    && x.EmployeeId == employeeId
+                    && x.Status == PayrollStatus.Paid)
+                .Select(x => new MyPayslipDto
+                {
+                    PayrollId = x.Id,
+
+                    EmployeeName = x.Employee.User.FullName,
+
+                    Department = x.Employee.Department.NameEn,
+
+                    Year = x.PayrollPeriod.Year,
+
+                    Month = x.PayrollPeriod.Month,
+
+                    StartDate = x.PayrollPeriod.StartDate,
+
+                    EndDate = x.PayrollPeriod.EndDate,
+
+                    GrossSalary = x.GrossSalary,
+
+                    TotalAllowances = x.TotalAllowances,
+
+                    TotalOvertime = x.TotalOvertime,
+
+                    TotalDeductions = x.TotalDeductions,
+
+                    NetSalary = x.NetSalary,
+
+                    Status = x.Status,
+
+                    ApprovedOn = x.ApprovedOn,
+
+                    PaidOn = x.PaidOn,
+
+                    BankName = x.BankName,
+
+                    BankAccountNumber = x.BankAccountNumber,
+
+                    IBAN = x.IBAN,
+
+                    Items = x.PayrollItems
+                        .OrderBy(i =>
+                            i.Type == SalaryComponentType.Basic ? 1 :
+                            i.Source == PayrollItemSource.Overtime ? 3 :
+                            i.Type == SalaryComponentType.Allowance ? 2 :
+                            i.Type == SalaryComponentType.Deduction ? 4 :
+                            5)
+                        .ThenBy(i => i.ItemName)
+                        .Select(i => new MicroERP.Application.Features.Payrolls.Reports.DTOs.EmployeePayslipItemDto
+                        {
+                            Id = i.Id,
+
+                            SalaryComponentId = i.SalaryComponentId,
+
+                            ItemName =
+                                i.SalaryComponent != null &&
+                                !string.IsNullOrWhiteSpace(i.SalaryComponent.NameEn)
+                                    ? i.SalaryComponent.NameEn
+                                    : i.ItemName,
+
+                            Description = i.Description,
+
+                            Type = i.Type,
+
+                            Amount = i.Amount,
+
+                            Source = i.Source
+                        })
+                        .ToList()
+                })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (payslip is null)
+                return null;
+
+            payslip.BankAccountNumber =
+                SensitiveValueMasker.Mask(payslip.BankAccountNumber);
+
+            payslip.IBAN =
+                SensitiveValueMasker.Mask(payslip.IBAN);
+
+            return payslip;
+        }
+
+        public async Task<List<MyPayslipListItemDto>> GetMyPayslipsAsync(
+            int employeeId,
+            CancellationToken cancellationToken)
+        {
+            return await _context.Payrolls
+                .AsNoTracking()
+                .Where(x => x.EmployeeId == employeeId
+                    && x.Status == PayrollStatus.Paid)
+                .OrderByDescending(x => x.PayrollPeriod.Year)
+                .ThenByDescending(x => x.PayrollPeriod.Month)
+                .Select(x => new MyPayslipListItemDto
+                {
+                    PayrollId = x.Id,
+
+                    Year = x.PayrollPeriod.Year,
+
+                    Month = x.PayrollPeriod.Month,
+
+                    StartDate = x.PayrollPeriod.StartDate,
+
+                    EndDate = x.PayrollPeriod.EndDate,
+
+                    GrossSalary = x.GrossSalary,
+
+                    NetSalary = x.NetSalary,
+
+                    Status = x.Status,
+
+                    PaidOn = x.PaidOn
+                })
+                .ToListAsync(cancellationToken);
         }
 
         private static Result<PayrollValidationResultDto> BuildResult(

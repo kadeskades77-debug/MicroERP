@@ -6,5 +6,12 @@ public class BulkCreateEmployeeEvaluationDto
 
     public int TemplateId { get; set; }
 
-    public List<int> EmployeeIds { get; set; } = new();
+    public List<BulkCreateEmployeeEvaluationEmployeeDto> Employees { get; set; } = new();
+}
+
+public class BulkCreateEmployeeEvaluationEmployeeDto
+{
+    public int EmployeeId { get; set; }
+
+    public List<CreateEmployeeEvaluationItemDto> Items { get; set; } = new();
 }

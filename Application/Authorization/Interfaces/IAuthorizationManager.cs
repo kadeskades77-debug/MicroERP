@@ -12,6 +12,16 @@ public interface IAuthorizationManager
         string userId,
         CancellationToken cancellationToken = default);
 
+    // Effective permission groups for a user: direct assignments union
+    // role-derived links, deduplicated by PermissionGroupId, each marked
+    // with its source. Default implementation keeps existing test stubs
+    // source-compatible; AuthorizationManager provides the real query.
+    Task<Result<List<EffectivePermissionGroupDto>>> GetEffectivePermissionGroupsAsync(
+        string userId,
+        CancellationToken cancellationToken = default) =>
+        Task.FromResult(
+            Result<List<EffectivePermissionGroupDto>>.Succeeded([]));
+
     Task ClearUserPermissionsCacheAsync(
         string userId);
 

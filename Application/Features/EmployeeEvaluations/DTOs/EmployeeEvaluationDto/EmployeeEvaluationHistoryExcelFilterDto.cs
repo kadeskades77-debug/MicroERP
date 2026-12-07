@@ -12,6 +12,8 @@ namespace MicroERP.Application.Features.EmployeeEvaluations.DTOs.EmployeeEvaluat
         public EvaluationReportPeriod Period { get; set; }
             = EvaluationReportPeriod.Monthly;
 
+        public int? Month { get; set; }
+
         public int? Quarter { get; set; }
 
         public int? HalfYear { get; set; }

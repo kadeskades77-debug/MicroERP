@@ -41,6 +41,14 @@ public class PayrollProfile : Profile
                 opt => opt.MapFrom(
                     src => src.PaidByUser != null
                         ? src.PaidByUser.FullName
+                        : null))
+
+
+            .ForMember(
+                dest => dest.Department,
+                opt => opt.MapFrom(
+                    src => src.Employee.Department != null
+                        ? src.Employee.Department.NameEn
                         : null));
 
 

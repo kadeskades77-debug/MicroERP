@@ -1,5 +1,3 @@
-using MicroERP.Domin.Enums;
-
 namespace MicroERP.Application.Features.Leaves.LeavePolicies.DTOs;
 
 public class UpdateLeavePolicyDto
@@ -16,5 +14,8 @@ public class UpdateLeavePolicyDto
     public int? MaxNegativeDays { get; set; }
 
 
-    public bool? RequiresBalance { get; set; }
+    public int? MaximumDaysPerRequest { get; set; }
+
+
+    public bool? IsActive { get; set; }
 }

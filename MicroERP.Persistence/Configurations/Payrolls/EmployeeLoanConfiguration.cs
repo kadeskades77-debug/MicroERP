@@ -46,6 +46,11 @@ namespace MicroERP.Persistence.Configurations.Payrolls
             builder.Property(x => x.PaidAmount)
                 .HasPrecision(18, 2);
 
+            // G6 D4a: early-repaid principal bucket (NOT NULL DEFAULT 0).
+            builder.Property(x => x.EarlyPaidAmount)
+                .HasPrecision(18, 2)
+                .HasDefaultValue(0m);
+
             builder.Property(x => x.RemainingAmount)
                 .HasPrecision(18, 2);
 

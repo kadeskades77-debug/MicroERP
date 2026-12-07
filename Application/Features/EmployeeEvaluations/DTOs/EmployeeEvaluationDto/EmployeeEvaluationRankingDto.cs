@@ -14,6 +14,10 @@ namespace MicroERP.Application.Features.EmployeeEvaluations.DTOs.EmployeeEvaluat
 
         public string DepartmentName { get; set; } = null!;
 
+        public string DepartmentNameEn { get; set; } = string.Empty;
+
+        public string DepartmentNameAr { get; set; } = string.Empty;
+
         public int Year { get; set; }
 
         public int Month { get; set; }

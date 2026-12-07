@@ -55,6 +55,22 @@ public class EmployeeLeaveBalanceService : IEmployeeLeaveBalanceService
                 "Employee not found");
 
 
+        // Q1: manual HR creation must validate that the applicable leave
+        // policy exists for the requested leave type. Existence check only -
+        // the HR-entered TotalDays is stored as-is (no entitlement
+        // recomputation) and Unpaid/Special types are not blocked beyond
+        // this check.
+        var policyExists = await _context.LeavePolicies
+            .AnyAsync(
+                x => x.LeaveType == dto.LeaveType,
+                cancellationToken);
+
+
+        if (!policyExists)
+            return Result<LeaveBalanceDto>.Failure(
+                $"Leave policy not found for leave type {dto.LeaveType}.");
+
+
         var exists = await _queries.GetAsync(
             employeeId,
             dto.Year,
@@ -144,6 +160,14 @@ public class EmployeeLeaveBalanceService : IEmployeeLeaveBalanceService
         if (balance == null)
             return Result.Failure(
                 "Leave balance not found");
+
+
+        // Q8: balances with usage history can never be deleted, and
+        // UsedDays itself is never modified or erased here. Balances with
+        // zero usage remain deletable (existing HR semantics).
+        if (balance.UsedDays > 0)
+            return Result.Failure(
+                "Leave balance cannot be deleted because it has usage history.");
 
 
         _context.EmployeeLeaveBalances.Remove(balance);

@@ -1,6 +1,7 @@
 ﻿using MicroERP.Application.Common.Interfaces;
 using MicroERP.Application.Common.Models;
 using MicroERP.Application.Features.EmployeeAttendance.Attendance.DTOs.Overtime;
+using MicroERP.Application.Features.EmployeeAttendance.Attendance.Helper;
 using MicroERP.Application.Features.EmployeeAttendance.Attendance.Interfaces;
 using MicroERP.Domin.Entities.EmployeeAttendance;
 using Microsoft.EntityFrameworkCore;
@@ -157,6 +158,11 @@ namespace MicroERP.Application.Features.EmployeeAttendance.Attendance.Services
                                x.Employee.Department == null
                                ? null
                                : x.Employee.Department.NameEn,
+
+                            DepartmentAr =
+                               x.Employee.Department == null
+                               ? null
+                               : x.Employee.Department.NameAr,
 
                             StartDateTime =
                                 x.StartDateTime,
@@ -1089,60 +1095,12 @@ namespace MicroERP.Application.Features.EmployeeAttendance.Attendance.Services
          OvertimeReportFilterDto filter,
          CancellationToken cancellationToken = default)
         {
+            // Shared with approval-snapshot creation so Select All sees
+            // exactly the same rows as the report list.
             IQueryable<EmployeeOvertime> query =
-                _context.EmployeeOvertimes
-                    .AsNoTracking();
-
-            if (filter.EmployeeId.HasValue)
-            {
-                query = query.Where(x =>
-                    x.EmployeeId == filter.EmployeeId.Value);
-            }
-
-            if (filter.DepartmentId.HasValue)
-            {
-                query = query.Where(x =>
-                    x.Employee.DepartmentId ==
-                    filter.DepartmentId.Value);
-            }
-
-            if (filter.FromDate.HasValue)
-            {
-                query = query.Where(x =>
-                    x.StartDateTime >= filter.FromDate.Value);
-            }
-
-            if (filter.ToDate.HasValue)
-            {
-                var toDateExclusive =
-                    filter.ToDate.Value.Date.AddDays(1);
-                query = query.Where(x =>
-                    x.StartDateTime < toDateExclusive);
-            }
-
-            if (filter.Type.HasValue)
-            {
-                query = query.Where(x =>
-                    x.Type == filter.Type.Value);
-            }
-
-            if (filter.Status.HasValue)
-            {
-                query = query.Where(x =>
-                    x.Status == filter.Status.Value);
-            }
-
-            if (filter.Source.HasValue)
-            {
-                query = query.Where(x =>
-                    x.Source == filter.Source.Value);
-            }
-
-            if (filter.IsPaid.HasValue)
-            {
-                query = query.Where(x =>
-                    x.IsPaid == filter.IsPaid.Value);
-            }
+                OvertimeQueryFilters.Apply(
+                    _context.EmployeeOvertimes.AsNoTracking(),
+                    filter);
 
             var overtimes =
                 await query
@@ -1158,6 +1116,10 @@ namespace MicroERP.Application.Features.EmployeeAttendance.Attendance.Services
                             x.Employee.Department == null
                             ? null
                             : x.Employee.Department.NameEn,
+                        DepartmentAr =
+                            x.Employee.Department == null
+                            ? null
+                            : x.Employee.Department.NameAr,
                         StartDateTime = x.StartDateTime,
                         EndDateTime = x.EndDateTime,
                         TotalMinutes = x.TotalMinutes,

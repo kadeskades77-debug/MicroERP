@@ -341,6 +341,10 @@ namespace MicroERP.Persistence.Migrations
 
                     b.HasIndex("AttendanceRecordId");
 
+                    b.HasIndex("AttendanceRecordId", "Status")
+                        .IsUnique()
+                        .HasFilter("[Status] = 1 AND [IsDeleted] = 0");
+
                     b.ToTable("AttendanceCorrections");
                 });
 
@@ -629,7 +633,8 @@ namespace MicroERP.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("EmployeeId", "Date")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[IsDeleted] = 0");
 
                     b.ToTable("AttendanceRecords", (string)null);
                 });
@@ -905,6 +910,74 @@ namespace MicroERP.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Holidays");
+                });
+
+            modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeAttendance.OvertimeApprovalSelection", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime?>("ConsumedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("EligibleCount")
+                        .HasColumnType("int");
+
+                    b.Property<string>("EmployeeOvertimeIds")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("EmployeeOvertimeIds");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("FilterJson")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Token")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAtUtc");
+
+                    b.HasIndex("Token")
+                        .IsUnique();
+
+                    b.HasIndex("UserId", "ExpiresAtUtc");
+
+                    b.ToTable("OvertimeApprovalSelections", (string)null);
                 });
 
             modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeAttendance.WorkSchedule", b =>
@@ -1343,6 +1416,7 @@ namespace MicroERP.Persistence.Migrations
                         .HasColumnType("date");
 
                     b.Property<int>("Status")
+                        .IsConcurrencyToken()
                         .HasColumnType("int");
 
                     b.Property<int>("TotalDays")
@@ -1402,6 +1476,7 @@ namespace MicroERP.Persistence.Migrations
                         .HasColumnType("int");
 
                     b.Property<int>("UsedDays")
+                        .IsConcurrencyToken()
                         .HasColumnType("int");
 
                     b.Property<int>("Year")
@@ -1413,6 +1488,159 @@ namespace MicroERP.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("EmployeeLeaveBalances");
+                });
+
+            modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeLeaveCarryForward", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ApprovedByUserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<int?>("ApprovedDays")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ApprovedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("ConsumedDays")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("EligibleDays")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ExpiredDays")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("ExpiredOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("LeaveType")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("RejectedByUserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime?>("RejectedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("SourceYear")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("ValidFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("ValidTo")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApprovedByUserId");
+
+                    b.HasIndex("EmployeeId");
+
+                    b.HasIndex("RejectedByUserId");
+
+                    b.HasIndex("Status");
+
+                    b.HasIndex("EmployeeId", "SourceYear", "LeaveType")
+                        .IsUnique();
+
+                    b.ToTable("EmployeeLeaveCarryForwards");
+                });
+
+            modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeLeaveConsumptionAllocation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("CarryForwardId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Days")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EmployeeLeaveId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("LeaveConsumptionSource")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CarryForwardId");
+
+                    b.HasIndex("EmployeeId");
+
+                    b.HasIndex("EmployeeLeaveId");
+
+                    b.HasIndex("EmployeeLeaveId", "LeaveConsumptionSource", "Year", "CarryForwardId")
+                        .IsUnique()
+                        .HasFilter("[CarryForwardId] IS NOT NULL");
+
+                    b.ToTable("EmployeeLeaveConsumptionAllocations");
                 });
 
             modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeSpecialLeave", b =>
@@ -1488,6 +1716,200 @@ namespace MicroERP.Persistence.Migrations
                     b.HasIndex("EmployeeId", "Type", "Status");
 
                     b.ToTable("EmployeeSpecialLeaves", (string)null);
+                });
+
+            modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeSpecialLeaveOperationSnapshot", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("AppliedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("OperationCorrelationReference")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("SpecialLeaveId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmployeeId");
+
+                    b.HasIndex("SpecialLeaveId")
+                        .IsUnique();
+
+                    b.ToTable("EmployeeSpecialLeaveOperationSnapshots", (string)null);
+                });
+
+            modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeSpecialLeaveSnapshotBalanceImpact", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("LeaveType")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("RestoredDays")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SnapshotId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Year")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SnapshotId");
+
+                    b.HasIndex("SnapshotId", "LeaveType", "Year");
+
+                    b.ToTable("EmployeeSpecialLeaveSnapshotBalanceImpacts", (string)null);
+                });
+
+            modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeSpecialLeaveSnapshotCancellation", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CancelledOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("EmployeeLeaveId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("PriorStatus")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SnapshotId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmployeeLeaveId");
+
+                    b.HasIndex("SnapshotId");
+
+                    b.HasIndex("SnapshotId", "EmployeeLeaveId");
+
+                    b.ToTable("EmployeeSpecialLeaveSnapshotCancellations", (string)null);
+                });
+
+            modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeSpecialLeaveSnapshotOverlap", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Days")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EmployeeLeaveId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("LeaveType")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("SnapshotId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmployeeLeaveId");
+
+                    b.HasIndex("SnapshotId");
+
+                    b.HasIndex("SnapshotId", "EmployeeLeaveId", "LeaveType");
+
+                    b.ToTable("EmployeeSpecialLeaveSnapshotOverlaps", (string)null);
                 });
 
             modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.LeaveAttachment", b =>
@@ -1655,6 +2077,10 @@ namespace MicroERP.Persistence.Migrations
 
                     b.Property<int?>("PositionId")
                         .HasColumnType("int");
+
+                    b.Property<string>("ProfilePhotoUrl")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<decimal>("Salary")
                         .HasColumnType("decimal(18,2)");
@@ -1990,10 +2416,15 @@ namespace MicroERP.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("EmployeeId", "IsPrimary")
-                        .HasDatabaseName("IX_EmployeeBankAccounts_Primary");
+                    b.HasIndex("EmployeeId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_EmployeeBankAccounts_ActivePrimary")
+                        .HasFilter("[IsPrimary] = 1 AND [IsActive] = 1 AND [IsDeleted] = 0");
 
-                    b.ToTable("EmployeeBankAccounts", (string)null);
+                    b.ToTable("EmployeeBankAccounts", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_EmployeeBankAccounts_PrimaryRequiresActive", "[IsPrimary] = 0 OR ([IsActive] = 1 AND [IsDeleted] = 0)");
+                        });
                 });
 
             modelBuilder.Entity("MicroERP.Domin.Entities.Payrolls.EmployeeLoan", b =>
@@ -2019,6 +2450,12 @@ namespace MicroERP.Persistence.Migrations
 
                     b.Property<DateTime>("CreatedOn")
                         .HasColumnType("datetime2");
+
+                    b.Property<decimal>("EarlyPaidAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)")
+                        .HasDefaultValue(0m);
 
                     b.Property<int>("EmployeeId")
                         .HasColumnType("int");
@@ -2049,9 +2486,6 @@ namespace MicroERP.Persistence.Migrations
                     b.Property<decimal>("PaidAmount")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
-
-                    b.Property<int>("PaidInstallments")
-                        .HasColumnType("int");
 
                     b.Property<decimal>("RemainingAmount")
                         .HasPrecision(18, 2)
@@ -2093,6 +2527,57 @@ namespace MicroERP.Persistence.Migrations
                     b.ToTable("EmployeeLoans", (string)null);
                 });
 
+            modelBuilder.Entity("MicroERP.Domin.Entities.Payrolls.EmployeeLoanEarlyRepayment", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("ApprovedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ApprovedByUserId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("EmployeeLoanId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("Status")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ApprovedByUserId");
+
+                    b.HasIndex("EmployeeLoanId", "Status");
+
+                    b.ToTable("EmployeeLoanEarlyRepayments", (string)null);
+                });
+
             modelBuilder.Entity("MicroERP.Domin.Entities.Payrolls.EmployeeLoanInstallment", b =>
                 {
                     b.Property<int>("Id")
@@ -2104,6 +2589,12 @@ namespace MicroERP.Persistence.Migrations
                     b.Property<decimal>("Amount")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("CollectedAmount")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)")
+                        .HasDefaultValue(0m);
 
                     b.Property<string>("CreatedBy")
                         .HasColumnType("nvarchar(max)");
@@ -2614,6 +3105,9 @@ namespace MicroERP.Persistence.Migrations
                     b.Property<int>("MaxNegativeDays")
                         .HasColumnType("int");
 
+                    b.Property<int>("MaximumDaysPerRequest")
+                        .HasColumnType("int");
+
                     b.Property<int>("MaximumDaysPerYear")
                         .HasColumnType("int");
 
@@ -2636,7 +3130,7 @@ namespace MicroERP.Persistence.Migrations
                     b.HasData(
                         new
                         {
-                            Id = -1,
+                            Id = 1,
                             AllowNegativeBalance = true,
                             CreatedOn = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             DaysPerMonth = 2.5m,
@@ -2644,12 +3138,13 @@ namespace MicroERP.Persistence.Migrations
                             IsDeleted = false,
                             LeaveType = 1,
                             MaxNegativeDays = 10,
+                            MaximumDaysPerRequest = 0,
                             MaximumDaysPerYear = 30,
                             RequiresBalance = true
                         },
                         new
                         {
-                            Id = -2,
+                            Id = 2,
                             AllowNegativeBalance = false,
                             CreatedOn = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             DaysPerMonth = 2m,
@@ -2657,12 +3152,13 @@ namespace MicroERP.Persistence.Migrations
                             IsDeleted = false,
                             LeaveType = 2,
                             MaxNegativeDays = 0,
+                            MaximumDaysPerRequest = 0,
                             MaximumDaysPerYear = 22,
                             RequiresBalance = true
                         },
                         new
                         {
-                            Id = -3,
+                            Id = 3,
                             AllowNegativeBalance = false,
                             CreatedOn = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             DaysPerMonth = 0m,
@@ -2670,12 +3166,13 @@ namespace MicroERP.Persistence.Migrations
                             IsDeleted = false,
                             LeaveType = 3,
                             MaxNegativeDays = 0,
+                            MaximumDaysPerRequest = 0,
                             MaximumDaysPerYear = 10,
                             RequiresBalance = true
                         },
                         new
                         {
-                            Id = -4,
+                            Id = 4,
                             AllowNegativeBalance = false,
                             CreatedOn = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             DaysPerMonth = 0m,
@@ -2683,12 +3180,13 @@ namespace MicroERP.Persistence.Migrations
                             IsDeleted = false,
                             LeaveType = 4,
                             MaxNegativeDays = 0,
+                            MaximumDaysPerRequest = 0,
                             MaximumDaysPerYear = 0,
                             RequiresBalance = false
                         },
                         new
                         {
-                            Id = -5,
+                            Id = 5,
                             AllowNegativeBalance = false,
                             CreatedOn = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             DaysPerMonth = 0m,
@@ -2696,12 +3194,13 @@ namespace MicroERP.Persistence.Migrations
                             IsDeleted = false,
                             LeaveType = 5,
                             MaxNegativeDays = 0,
-                            MaximumDaysPerYear = 60,
+                            MaximumDaysPerRequest = 0,
+                            MaximumDaysPerYear = 0,
                             RequiresBalance = false
                         },
                         new
                         {
-                            Id = -6,
+                            Id = 6,
                             AllowNegativeBalance = false,
                             CreatedOn = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             DaysPerMonth = 0m,
@@ -2709,12 +3208,13 @@ namespace MicroERP.Persistence.Migrations
                             IsDeleted = false,
                             LeaveType = 6,
                             MaxNegativeDays = 0,
-                            MaximumDaysPerYear = 5,
+                            MaximumDaysPerRequest = 0,
+                            MaximumDaysPerYear = 0,
                             RequiresBalance = false
                         },
                         new
                         {
-                            Id = -7,
+                            Id = 7,
                             AllowNegativeBalance = false,
                             CreatedOn = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             DaysPerMonth = 0m,
@@ -2722,12 +3222,13 @@ namespace MicroERP.Persistence.Migrations
                             IsDeleted = false,
                             LeaveType = 7,
                             MaxNegativeDays = 0,
-                            MaximumDaysPerYear = 7,
+                            MaximumDaysPerRequest = 0,
+                            MaximumDaysPerYear = 0,
                             RequiresBalance = false
                         },
                         new
                         {
-                            Id = -8,
+                            Id = 8,
                             AllowNegativeBalance = false,
                             CreatedOn = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             DaysPerMonth = 0m,
@@ -2735,12 +3236,13 @@ namespace MicroERP.Persistence.Migrations
                             IsDeleted = false,
                             LeaveType = 8,
                             MaxNegativeDays = 0,
-                            MaximumDaysPerYear = 3,
+                            MaximumDaysPerRequest = 0,
+                            MaximumDaysPerYear = 0,
                             RequiresBalance = false
                         },
                         new
                         {
-                            Id = -9,
+                            Id = 9,
                             AllowNegativeBalance = false,
                             CreatedOn = new DateTime(1, 1, 1, 0, 0, 0, 0, DateTimeKind.Unspecified),
                             DaysPerMonth = 0m,
@@ -2748,7 +3250,8 @@ namespace MicroERP.Persistence.Migrations
                             IsDeleted = false,
                             LeaveType = 9,
                             MaxNegativeDays = 0,
-                            MaximumDaysPerYear = 30,
+                            MaximumDaysPerRequest = 0,
+                            MaximumDaysPerYear = 0,
                             RequiresBalance = false
                         });
                 });
@@ -2955,6 +3458,67 @@ namespace MicroERP.Persistence.Migrations
                     b.HasIndex("JobApplicationId");
 
                     b.ToTable("ApplicationHistories", (string)null);
+                });
+
+            modelBuilder.Entity("MicroERP.Domin.Entities.Recruitment.ApplicationTrackingChallenge", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AttemptCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0);
+
+                    b.Property<DateTime?>("ConsumedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("CreatedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime>("CreatedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DeliveryFailedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("ExpiresAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("JobApplicationId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<DateTime?>("ModifiedOn")
+                        .HasColumnType("datetime2");
+
+                    b.Property<byte[]>("Salt")
+                        .IsRequired()
+                        .HasColumnType("varbinary(16)");
+
+                    b.Property<byte[]>("SecretHash")
+                        .IsRequired()
+                        .HasColumnType("varbinary(32)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobApplicationId", "ConsumedAtUtc", "ExpiresAtUtc");
+
+                    b.ToTable("ApplicationTrackingChallenges", (string)null);
                 });
 
             modelBuilder.Entity("MicroERP.Domin.Entities.Recruitment.Candidate", b =>
@@ -3259,6 +3823,10 @@ namespace MicroERP.Persistence.Migrations
                     b.Property<DateTime?>("ModifiedOn")
                         .HasColumnType("datetime2");
 
+                    b.Property<string>("Reference")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
                     b.Property<string>("RejectedByUserId")
                         .HasMaxLength(450)
                         .HasColumnType("nvarchar(450)");
@@ -3302,12 +3870,18 @@ namespace MicroERP.Persistence.Migrations
 
                     b.HasIndex("HiredEmployeeId");
 
+                    b.HasIndex("Reference")
+                        .IsUnique()
+                        .HasFilter("[Reference] IS NOT NULL");
+
                     b.HasIndex("Status");
 
                     b.HasIndex("JobVacancyId", "CandidateId")
                         .IsUnique();
 
                     b.ToTable("JobApplications", (string)null);
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("MicroERP.Domin.Entities.Recruitment.JobOffer", b =>
@@ -3511,6 +4085,8 @@ namespace MicroERP.Persistence.Migrations
                     b.HasIndex("Status");
 
                     b.ToTable("JobVacancies", (string)null);
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("MicroERP.Domin.Entities.Ticketing.Ticket", b =>
@@ -4086,6 +4662,9 @@ namespace MicroERP.Persistence.Migrations
                     b.Property<int?>("SalaryComponentId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("SourceOvertimeId")
+                        .HasColumnType("int");
+
                     b.Property<string>("Title")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -4101,6 +4680,10 @@ namespace MicroERP.Persistence.Migrations
                     b.HasIndex("PayrollPeriodId");
 
                     b.HasIndex("SalaryComponentId");
+
+                    b.HasIndex("SourceOvertimeId")
+                        .IsUnique()
+                        .HasFilter("[SourceOvertimeId] IS NOT NULL");
 
                     b.ToTable("PayrollAdjustments");
                 });
@@ -4388,6 +4971,57 @@ namespace MicroERP.Persistence.Migrations
                     b.Navigation("Employee");
                 });
 
+            modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeLeaveCarryForward", b =>
+                {
+                    b.HasOne("MicroERP.Domin.Identity.ApplicationUser", "ApprovedByUser")
+                        .WithMany()
+                        .HasForeignKey("ApprovedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MicroERP.Domin.Entities.Employees.Employee", "Employee")
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MicroERP.Domin.Identity.ApplicationUser", "RejectedByUser")
+                        .WithMany()
+                        .HasForeignKey("RejectedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("ApprovedByUser");
+
+                    b.Navigation("Employee");
+
+                    b.Navigation("RejectedByUser");
+                });
+
+            modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeLeaveConsumptionAllocation", b =>
+                {
+                    b.HasOne("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeLeaveCarryForward", "CarryForward")
+                        .WithMany("Allocations")
+                        .HasForeignKey("CarryForwardId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MicroERP.Domin.Entities.Employees.Employee", "Employee")
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeLeave", "EmployeeLeave")
+                        .WithMany()
+                        .HasForeignKey("EmployeeLeaveId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("CarryForward");
+
+                    b.Navigation("Employee");
+
+                    b.Navigation("EmployeeLeave");
+                });
+
             modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeSpecialLeave", b =>
                 {
                     b.HasOne("MicroERP.Domin.Identity.ApplicationUser", "ApprovedByUser")
@@ -4411,6 +5045,74 @@ namespace MicroERP.Persistence.Migrations
                     b.Navigation("Employee");
 
                     b.Navigation("RejectedByUser");
+                });
+
+            modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeSpecialLeaveOperationSnapshot", b =>
+                {
+                    b.HasOne("MicroERP.Domin.Entities.Employees.Employee", "Employee")
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeSpecialLeave", "SpecialLeave")
+                        .WithMany()
+                        .HasForeignKey("SpecialLeaveId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Employee");
+
+                    b.Navigation("SpecialLeave");
+                });
+
+            modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeSpecialLeaveSnapshotBalanceImpact", b =>
+                {
+                    b.HasOne("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeSpecialLeaveOperationSnapshot", "Snapshot")
+                        .WithMany("BalanceImpacts")
+                        .HasForeignKey("SnapshotId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Snapshot");
+                });
+
+            modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeSpecialLeaveSnapshotCancellation", b =>
+                {
+                    b.HasOne("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeLeave", "EmployeeLeave")
+                        .WithMany()
+                        .HasForeignKey("EmployeeLeaveId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeSpecialLeaveOperationSnapshot", "Snapshot")
+                        .WithMany("Cancellations")
+                        .HasForeignKey("SnapshotId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("EmployeeLeave");
+
+                    b.Navigation("Snapshot");
+                });
+
+            modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeSpecialLeaveSnapshotOverlap", b =>
+                {
+                    b.HasOne("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeLeave", "EmployeeLeave")
+                        .WithMany()
+                        .HasForeignKey("EmployeeLeaveId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeSpecialLeaveOperationSnapshot", "Snapshot")
+                        .WithMany("Overlaps")
+                        .HasForeignKey("SnapshotId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("EmployeeLeave");
+
+                    b.Navigation("Snapshot");
                 });
 
             modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.LeaveAttachment", b =>
@@ -4531,6 +5233,24 @@ namespace MicroERP.Persistence.Migrations
                     b.Navigation("SuspendedByUser");
                 });
 
+            modelBuilder.Entity("MicroERP.Domin.Entities.Payrolls.EmployeeLoanEarlyRepayment", b =>
+                {
+                    b.HasOne("MicroERP.Domin.Identity.ApplicationUser", "ApprovedByUser")
+                        .WithMany()
+                        .HasForeignKey("ApprovedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("MicroERP.Domin.Entities.Payrolls.EmployeeLoan", "EmployeeLoan")
+                        .WithMany()
+                        .HasForeignKey("EmployeeLoanId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ApprovedByUser");
+
+                    b.Navigation("EmployeeLoan");
+                });
+
             modelBuilder.Entity("MicroERP.Domin.Entities.Payrolls.EmployeeLoanInstallment", b =>
                 {
                     b.HasOne("MicroERP.Domin.Entities.Payrolls.EmployeeLoan", "EmployeeLoan")
@@ -4632,6 +5352,17 @@ namespace MicroERP.Persistence.Migrations
                         .WithMany("ApplicationHistories")
                         .HasForeignKey("JobApplicationId")
                         .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("JobApplication");
+                });
+
+            modelBuilder.Entity("MicroERP.Domin.Entities.Recruitment.ApplicationTrackingChallenge", b =>
+                {
+                    b.HasOne("MicroERP.Domin.Entities.Recruitment.JobApplication", "JobApplication")
+                        .WithMany()
+                        .HasForeignKey("JobApplicationId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
                     b.Navigation("JobApplication");
@@ -4926,11 +5657,18 @@ namespace MicroERP.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("SalaryComponentId");
 
+                    b.HasOne("MicroERP.Domin.Entities.EmployeeAttendance.EmployeeOvertime", "SourceOvertime")
+                        .WithMany()
+                        .HasForeignKey("SourceOvertimeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.Navigation("Employee");
 
                     b.Navigation("PayrollPeriod");
 
                     b.Navigation("SalaryComponent");
+
+                    b.Navigation("SourceOvertime");
                 });
 
             modelBuilder.Entity("MicroERP.Domain.Identity.ApplicationRole", b =>
@@ -4991,9 +5729,23 @@ namespace MicroERP.Persistence.Migrations
                     b.Navigation("Attachments");
                 });
 
+            modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeLeaveCarryForward", b =>
+                {
+                    b.Navigation("Allocations");
+                });
+
             modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeSpecialLeave", b =>
                 {
                     b.Navigation("Attachments");
+                });
+
+            modelBuilder.Entity("MicroERP.Domin.Entities.EmployeeLeaves.EmployeeSpecialLeaveOperationSnapshot", b =>
+                {
+                    b.Navigation("BalanceImpacts");
+
+                    b.Navigation("Cancellations");
+
+                    b.Navigation("Overlaps");
                 });
 
             modelBuilder.Entity("MicroERP.Domin.Entities.Employees.Department", b =>

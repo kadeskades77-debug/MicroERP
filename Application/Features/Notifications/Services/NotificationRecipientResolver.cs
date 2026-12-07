@@ -104,4 +104,64 @@ public class NotificationRecipientResolver : INotificationRecipientResolver
 
         return hrManager.UserId;
     }
+
+    public async Task<string?> ResolveTicketRecipientAsync(
+        int? assignedToEmployeeId,
+        int? assignedDepartmentId,
+        CancellationToken cancellationToken = default)
+    {
+        // =========================================================
+        // 1. Assigned Employee
+        // =========================================================
+
+        if (assignedToEmployeeId.HasValue)
+        {
+            var employee =
+                await _employeeQueries.GetByIdAsync(
+                    assignedToEmployeeId.Value);
+
+            if (employee is null ||
+                string.IsNullOrWhiteSpace(employee.UserId))
+            {
+                return null;
+            }
+
+            return employee.UserId;
+        }
+
+        // =========================================================
+        // 2. Assigned Department Manager
+        // =========================================================
+
+        if (assignedDepartmentId.HasValue)
+        {
+            var department =
+                await _departmentQueries.GetByIdAsync(
+                    assignedDepartmentId.Value);
+
+            if (department is null ||
+                !department.ManagerEmployeeId.HasValue)
+            {
+                return null;
+            }
+
+            var manager =
+                await _employeeQueries.GetByIdAsync(
+                    department.ManagerEmployeeId.Value);
+
+            if (manager is null ||
+                string.IsNullOrWhiteSpace(manager.UserId))
+            {
+                return null;
+            }
+
+            return manager.UserId;
+        }
+
+        // =========================================================
+        // 3. No Assignment Target
+        // =========================================================
+
+        return null;
+    }
 }

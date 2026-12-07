@@ -50,6 +50,18 @@ public class EmployeeDefinitionProvider
                 name: "My Leave Balance",
                 description: "Allows employee to view own leave balance."
             ),
+            new(
+                groupKey: Group.Key,
+                key: EmployeePermissions.Payslip.My,
+                name: "My Payslip",
+                description: "Allows employee to view own paid payslip."
+            ),
+            new(
+                groupKey: Group.Key,
+                key: EmployeePermissions.BankAccount.My,
+                name: "My Bank Accounts",
+                description: "Allows employee to view own bank accounts."
+            ),
             //==============================EmployeeLeave=======================
              new(
                 Group.Key,
