@@ -134,14 +134,17 @@ public class AttendanceCorrectionService
             .Where(x => x.AttendanceRecordId == attendance.Id)
             .ToListAsync(cancellationToken);
 
+        var shiftTransactions =
+            ScopeTransactions(transactions, dto.ShiftNumber);
+
         var oldCheckIn =
-            transactions
+            shiftTransactions
             .FirstOrDefault(x =>
                 x.Type == AttendanceTransactionType.CheckIn)
             ?.TransactionTime;
 
         var oldCheckOut =
-            transactions
+            shiftTransactions
             .LastOrDefault(x =>
                 x.Type == AttendanceTransactionType.CheckOut)
             ?.TransactionTime;
@@ -272,15 +275,20 @@ public class AttendanceCorrectionService
                 .Where(x => x.AttendanceRecordId == attendance.Id)
                 .ToListAsync(cancellationToken);
 
+            var shiftTransactions =
+                ScopeTransactions(
+                    transactions,
+                    correction.ShiftNumber);
+
             var oldCheckIn =
-                transactions
+                shiftTransactions
                 .FirstOrDefault(x =>
                     x.Type == AttendanceTransactionType.CheckIn)
                 ?.TransactionTime;
 
 
             var oldCheckOut =
-                transactions
+                shiftTransactions
                 .LastOrDefault(x =>
                     x.Type == AttendanceTransactionType.CheckOut)
                 ?.TransactionTime;
@@ -315,14 +323,6 @@ public class AttendanceCorrectionService
 
             if (claimed == 0)
                 return Result<bool>.Failure("Correction already processed");
-
-            var shiftTransactions =
-                correction.ShiftNumber == ShiftNumber.None
-                    ? transactions
-                    : transactions
-                        .Where(x =>
-                            x.ShiftNumber == correction.ShiftNumber)
-                        .ToList();
 
             // =========================
             // CheckIn
@@ -623,6 +623,28 @@ public class AttendanceCorrectionService
         return Result<List<AttendanceCorrectionDto>>
             .Succeeded(result);
     }
+
+
+
+    // Snapshot and punch-update scoping must agree: None means the whole
+    // day (additional time), while First/Second must only ever see their
+    // own punches. Ordering by TransactionTime makes First/Last
+    // deterministic even when the database returns rows in another order.
+    private static List<AttendanceTransaction> ScopeTransactions(
+        IEnumerable<AttendanceTransaction> transactions,
+        ShiftNumber shiftNumber)
+    {
+        var scopedTransactions =
+            shiftNumber == ShiftNumber.None
+                ? transactions
+                : transactions.Where(x =>
+                    x.ShiftNumber == shiftNumber);
+
+        return scopedTransactions
+            .OrderBy(x => x.TransactionTime)
+            .ToList();
+    }
+
 
 
 

@@ -1396,6 +1396,222 @@ public sealed class AttendanceCorrectionPhase2Tests
                     x.AttendanceRecordId == graph.AttendanceId));
     }
 
+    [Fact]
+    public async Task Create_SecondShift_Captures_SecondShift_OldTimes()
+    {
+        _harness.CurrentUser.UserId = "multi-shift-second-creator";
+
+        var graph = SeedMultiShiftCorrection(
+            includePendingCorrection: false);
+
+        var result = await _harness.Service.CreateAsync(
+            new CreateAttendanceCorrectionDto
+            {
+                AttendanceRecordId = graph.AttendanceId,
+                NewCheckIn = new TimeOnly(15, 0),
+                NewCheckOut = new TimeOnly(19, 0),
+                ShiftNumber = ShiftNumber.Second,
+                Reason = "Second shift snapshot.",
+            });
+
+        Assert.True(result.Success, result.Message);
+
+        Assert.Equal(new TimeOnly(14, 0), result.Data!.OldCheckIn);
+        Assert.Equal(new TimeOnly(18, 0), result.Data!.OldCheckOut);
+    }
+
+    [Fact]
+    public async Task Create_FirstShift_Captures_FirstShift_OldTimes()
+    {
+        _harness.CurrentUser.UserId = "multi-shift-first-creator";
+
+        var graph = SeedMultiShiftCorrection(
+            includePendingCorrection: false);
+
+        var result = await _harness.Service.CreateAsync(
+            new CreateAttendanceCorrectionDto
+            {
+                AttendanceRecordId = graph.AttendanceId,
+                NewCheckIn = new TimeOnly(9, 0),
+                NewCheckOut = new TimeOnly(13, 0),
+                ShiftNumber = ShiftNumber.First,
+                Reason = "First shift snapshot.",
+            });
+
+        Assert.True(result.Success, result.Message);
+
+        Assert.Equal(new TimeOnly(8, 5), result.Data!.OldCheckIn);
+        Assert.Equal(new TimeOnly(12, 0), result.Data!.OldCheckOut);
+    }
+
+    [Fact]
+    public async Task Approve_Succeeds_When_Only_Other_Shift_Changes()
+    {
+        _harness.CurrentUser.UserId = "other-shift-reviewer";
+
+        var graph = SeedMultiShiftCorrection();
+
+        var firstCheckIn = _harness.Context.AttendanceTransactions
+            .Single(x =>
+                x.AttendanceRecordId == graph.AttendanceId &&
+                x.ShiftNumber == ShiftNumber.First &&
+                x.Type == AttendanceTransactionType.CheckIn);
+
+        firstCheckIn.TransactionTime =
+            AttendanceDate.ToDateTime(new TimeOnly(8, 30));
+
+        await _harness.Context.SaveChangesAsync();
+        _harness.Context.ChangeTracker.Clear();
+
+        var result = await _harness.Service.ApproveAsync(
+            graph.CorrectionId);
+
+        Assert.True(result.Success, result.Message);
+    }
+
+    [Fact]
+    public async Task Approve_Fails_When_Selected_Shift_Changes()
+    {
+        _harness.CurrentUser.UserId = "selected-shift-reviewer";
+
+        var graph = SeedMultiShiftCorrection();
+
+        var secondCheckIn = _harness.Context.AttendanceTransactions
+            .Single(x =>
+                x.AttendanceRecordId == graph.AttendanceId &&
+                x.ShiftNumber == ShiftNumber.Second &&
+                x.Type == AttendanceTransactionType.CheckIn);
+
+        secondCheckIn.TransactionTime =
+            AttendanceDate.ToDateTime(new TimeOnly(14, 30));
+
+        await _harness.Context.SaveChangesAsync();
+        _harness.Context.ChangeTracker.Clear();
+
+        var result = await _harness.Service.ApproveAsync(
+            graph.CorrectionId);
+
+        Assert.False(result.Success);
+        Assert.Equal(
+            "Attendance record has changed since the correction was requested",
+            result.Message);
+    }
+
+    [Fact]
+    public async Task Create_NoneShift_Preserves_Day_Level_OldTimes()
+    {
+        _harness.CurrentUser.UserId = "none-shift-creator";
+
+        var graph = SeedMultiShiftCorrection(
+            includePendingCorrection: false);
+
+        var result = await _harness.Service.CreateAsync(
+            new CreateAttendanceCorrectionDto
+            {
+                AttendanceRecordId = graph.AttendanceId,
+                NewCheckIn = new TimeOnly(22, 30),
+                NewCheckOut = new TimeOnly(23, 30),
+                ShiftNumber = ShiftNumber.None,
+                Reason = "Additional time outside both shifts.",
+            });
+
+        Assert.True(result.Success, result.Message);
+
+        Assert.Equal(new TimeOnly(8, 5), result.Data!.OldCheckIn);
+        Assert.Equal(new TimeOnly(18, 0), result.Data!.OldCheckOut);
+    }
+
+    [Fact]
+    public async Task Create_SelectedShift_Without_Punches_Leaves_OldTimes_Null()
+    {
+        _harness.CurrentUser.UserId = "empty-shift-creator";
+
+        var schedule = new WorkSchedule
+        {
+            Name = "Two shifts",
+            FirstShiftStart = new TimeOnly(8, 0),
+            FirstShiftEnd = new TimeOnly(16, 0),
+            SecondShiftStart = new TimeOnly(14, 0),
+            SecondShiftEnd = new TimeOnly(22, 0),
+            MinimumWorkMinutes = 480,
+        };
+
+        var graph = SeedPendingCorrection(
+            "empty-shift-requester",
+            "Seed record with only First-shift punches.",
+            includePendingCorrection: false,
+            scheduleOverride: schedule);
+
+        var result = await _harness.Service.CreateAsync(
+            new CreateAttendanceCorrectionDto
+            {
+                AttendanceRecordId = graph.AttendanceId,
+                NewCheckIn = new TimeOnly(15, 0),
+                NewCheckOut = new TimeOnly(19, 0),
+                ShiftNumber = ShiftNumber.Second,
+                Reason = "Second shift has no existing punches.",
+            });
+
+        Assert.True(result.Success, result.Message);
+
+        Assert.Null(result.Data!.OldCheckIn);
+        Assert.Null(result.Data!.OldCheckOut);
+    }
+
+    [Fact]
+    public async Task Create_Multiple_Punches_Picks_Deterministic_First_And_Last()
+    {
+        _harness.CurrentUser.UserId = "multiple-punch-creator";
+
+        var graph = SeedPendingCorrection(
+            "multiple-punch-requester",
+            "Seed record for deterministic punch selection.",
+            includePendingCorrection: false);
+
+        _harness.Context.AttendanceTransactions.AddRange(
+            new AttendanceTransaction
+            {
+                AttendanceRecordId = graph.AttendanceId,
+                ShiftNumber = ShiftNumber.First,
+                Type = AttendanceTransactionType.CheckIn,
+                TransactionTime =
+                    AttendanceDate.ToDateTime(new TimeOnly(7, 55)),
+            },
+            new AttendanceTransaction
+            {
+                AttendanceRecordId = graph.AttendanceId,
+                ShiftNumber = ShiftNumber.First,
+                Type = AttendanceTransactionType.CheckOut,
+                TransactionTime =
+                    AttendanceDate.ToDateTime(new TimeOnly(13, 30)),
+            },
+            new AttendanceTransaction
+            {
+                AttendanceRecordId = graph.AttendanceId,
+                ShiftNumber = ShiftNumber.First,
+                Type = AttendanceTransactionType.CheckOut,
+                TransactionTime =
+                    AttendanceDate.ToDateTime(new TimeOnly(11, 0)),
+            });
+
+        await _harness.Context.SaveChangesAsync();
+
+        var result = await _harness.Service.CreateAsync(
+            new CreateAttendanceCorrectionDto
+            {
+                AttendanceRecordId = graph.AttendanceId,
+                NewCheckIn = new TimeOnly(9, 0),
+                NewCheckOut = new TimeOnly(15, 0),
+                ShiftNumber = ShiftNumber.First,
+                Reason = "Multiple punches on the same shift.",
+            });
+
+        Assert.True(result.Success, result.Message);
+
+        Assert.Equal(new TimeOnly(7, 55), result.Data!.OldCheckIn);
+        Assert.Equal(new TimeOnly(13, 30), result.Data!.OldCheckOut);
+    }
+
     private sealed record CorrectionSeedGraph(
         int AttendanceId,
         int CorrectionId);
@@ -1538,7 +1754,8 @@ public sealed class AttendanceCorrectionPhase2Tests
     // shift: the legacy unfiltered selection would overwrite those
     // First-shift punches while leaving the Second-shift punches the
     // correction targets untouched.
-    private CorrectionSeedGraph SeedMultiShiftCorrection()
+    private CorrectionSeedGraph SeedMultiShiftCorrection(
+        bool includePendingCorrection = true)
     {
         var suffix = Guid.NewGuid().ToString("N")[..8];
 
@@ -1627,10 +1844,9 @@ public sealed class AttendanceCorrectionPhase2Tests
         {
             AttendanceRecordId = attendance.Id,
 
-            // Day-level snapshot: first CheckIn and last CheckOut of
-            // the unordered day (both belong to the First shift).
-            OldCheckIn = new TimeOnly(8, 5),
-            OldCheckOut = new TimeOnly(12, 0),
+            // Shift-scoped snapshot for the Second shift.
+            OldCheckIn = new TimeOnly(14, 0),
+            OldCheckOut = new TimeOnly(18, 0),
             OldStatus = AttendanceStatus.MissingCheckOut,
 
             NewCheckIn = new TimeOnly(15, 0),
@@ -1646,8 +1862,11 @@ public sealed class AttendanceCorrectionPhase2Tests
             RequestedByUserId = "second-shift-requester",
         };
 
-        _harness.Context.AttendanceCorrections.Add(correction);
-        _harness.Context.SaveChanges();
+        if (includePendingCorrection)
+        {
+            _harness.Context.AttendanceCorrections.Add(correction);
+            _harness.Context.SaveChanges();
+        }
 
         return new CorrectionSeedGraph(
             attendance.Id,
