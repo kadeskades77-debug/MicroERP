@@ -90,6 +90,15 @@ public class AttendanceCorrectionService
 
 
 
+        if (attendance.Employee == null)
+        {
+            return Result<AttendanceCorrectionDto>
+                .Failure(
+                    "Employee not found for the attendance record");
+        }
+
+
+
         var hasPendingCorrection =
             await _context.AttendanceCorrections
             .AnyAsync(
@@ -152,6 +161,7 @@ public class AttendanceCorrectionService
         var correction = new AttendanceCorrection
         {
             AttendanceRecordId = attendance.Id,
+            AttendanceRecord = attendance,
 
 
             OldCheckIn = oldCheckInTime,

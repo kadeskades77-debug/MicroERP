@@ -33,7 +33,9 @@ public class AttendanceCorrectionController : ControllerBase
                 dto,
                 cancellationToken);
 
-        return Ok(result);
+        return result.Success
+            ? Ok(result)
+            : BadRequest(result);
     }
 
 

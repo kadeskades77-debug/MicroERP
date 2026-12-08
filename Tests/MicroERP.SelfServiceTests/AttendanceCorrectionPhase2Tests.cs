@@ -1298,6 +1298,104 @@ public sealed class AttendanceCorrectionPhase2Tests
         Assert.True(valid.Success, valid.Message);
     }
 
+    // Phase 1: a successful create must return the fully populated DTO
+    // without depending on EF relationship fixup for the new correction.
+    [Fact]
+    public async Task Create_Succeeds_And_Returns_Populated_Dto()
+    {
+        _harness.CurrentUser.UserId = "create-success-user";
+
+        var graph = SeedPendingCorrection(
+            "create-success-requester",
+            "Seed record for a successful create.",
+            includePendingCorrection: false);
+
+        var dto = new CreateAttendanceCorrectionDto
+        {
+            AttendanceRecordId = graph.AttendanceId,
+            NewCheckIn = new TimeOnly(8, 0),
+            NewCheckOut = new TimeOnly(16, 0),
+            ShiftNumber = ShiftNumber.First,
+            NewStatus = AttendanceStatus.Present,
+            Reason = "Successful create returns a populated DTO.",
+        };
+
+        var result = await _harness.Service.CreateAsync(dto);
+
+        Assert.True(result.Success, result.Message);
+        Assert.NotNull(result.Data);
+
+        var created = result.Data!;
+
+        Assert.True(created.Id > 0);
+        Assert.Equal(graph.AttendanceId, created.AttendanceRecordId);
+        Assert.True(created.EmployeeId > 0);
+        Assert.False(string.IsNullOrWhiteSpace(created.EmployeeName));
+        Assert.Equal(AttendanceDate, created.Date);
+
+        Assert.Equal(dto.NewCheckIn, created.NewCheckIn);
+        Assert.Equal(dto.NewCheckOut, created.NewCheckOut);
+        Assert.Equal(AttendanceStatus.Present, created.NewStatus);
+
+        Assert.Equal(new TimeOnly(8, 5), created.OldCheckIn);
+        Assert.Equal(new TimeOnly(12, 0), created.OldCheckOut);
+        Assert.Equal(AttendanceStatus.MissingCheckOut, created.OldStatus);
+
+        Assert.Equal(dto.Reason, created.Reason);
+        Assert.Equal("create-success-user", created.RequestedByUserId);
+        Assert.Equal(
+            AttendanceCorrectionStatus.Pending,
+            created.Status);
+        Assert.NotEqual(default, created.CreatedOn);
+    }
+
+    // Phase 1: a soft-deleted Employee is hidden by the global query
+    // filter. Because the attendance -> employee navigation is required,
+    // EF drops the attendance row as well, so the service still returns a
+    // business failure (never a NullReferenceException) and must not
+    // bypass the soft-delete filter to resurrect the employee.
+    [Fact]
+    public async Task Create_Fails_When_Employee_Is_SoftDeleted_Without_Throwing()
+    {
+        _harness.CurrentUser.UserId = "soft-deleted-employee-user";
+
+        var graph = SeedPendingCorrection(
+            "soft-deleted-employee-requester",
+            "Seed record whose employee will be soft-deleted.",
+            includePendingCorrection: false);
+
+        var attendance = _harness.Context.AttendanceRecords
+            .First(x => x.Id == graph.AttendanceId);
+
+        var employee = _harness.Context.Employees
+            .First(x => x.Id == attendance.EmployeeId);
+
+        employee.IsDeleted = true;
+
+        _harness.Context.SaveChanges();
+        _harness.Context.ChangeTracker.Clear();
+
+        var dto = new CreateAttendanceCorrectionDto
+        {
+            AttendanceRecordId = graph.AttendanceId,
+            NewCheckIn = new TimeOnly(8, 0),
+            NewCheckOut = new TimeOnly(16, 0),
+            ShiftNumber = ShiftNumber.First,
+            Reason = "Create against a soft-deleted employee.",
+        };
+
+        var result = await _harness.Service.CreateAsync(dto);
+
+        Assert.False(result.Success);
+        Assert.Contains("Attendance record not found", result.Message);
+
+        Assert.Equal(
+            0,
+            await _harness.Context.AttendanceCorrections
+                .CountAsync(x =>
+                    x.AttendanceRecordId == graph.AttendanceId));
+    }
+
     private sealed record CorrectionSeedGraph(
         int AttendanceId,
         int CorrectionId);
